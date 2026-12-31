@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BANHAMMER '04 — Hackusation Community Server</title>
+  <link rel="stylesheet" href="styles.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <canvas id="game-canvas"></canvas>
+  <canvas id="esp-canvas"></canvas>
+  <div id="damage-flash"></div>
+  <div id="awp-scope" class="hidden">
+    <div class="scope-v"></div>
+    <div class="scope-h"></div>
+  </div>
+
+  <!-- TITLE / LOBBY MENU -->
+  <div id="menu-overlay">
+    <div class="menu-box">
+      <div class="menu-badge">VAC STATUS: DISABLED // EST. 2004</div>
+      <div class="menu-title">BANHAMMER '04</div>
+      <div class="menu-sub">
+        <strong>Bomb Defusal (de_dust2_04)</strong> — Plant or defuse the C4, download cheats from the sketchy in-game browser, and call an Admin Trial before your friends ban you.
+      </div>
+      <div class="form-grid">
+        <div class="field">
+          <label>PLAYER TAG</label>
+          <input id="inp-name" type="text" maxlength="18" value="DefinitelyLegit" />
+        </div>
+        <div class="field">
+          <label>TEAM</label>
+          <select id="inp-team">
+            <option value="CT">Counter-Terrorists (CT)</option>
+            <option value="T">Terrorists (T)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>MODE</label>
+          <select id="inp-mode">
+            <option value="solo">Solo vs AI Bots (Instant)</option>
+            <option value="multi">Multiplayer Lobby + Bots</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>SERVER ROOM CODE</label>
+          <input id="inp-room" type="text" maxlength="14" value="DE_DUST2_04" />
+        </div>
+      </div>
+      <div class="menu-actions">
+        <button id="btn-play" class="btn-primary">JOIN SERVER</button>
+        <button id="btn-mute" class="btn-secondary">SFX: ON</button>
+      </div>
+      <div class="lan-info" id="lan-info">
+        <span>LAN Friends: loading server IP...</span>
+        <button id="btn-copy-lan" class="btn-secondary" style="padding:4px 8px;font-size:10px;">COPY</button>
+      </div>
+      <div class="controls-legend">
+        <div><kbd>WASD</kbd> Move</div>
+        <div><kbd>Mouse</kbd> Aim / Shoot</div>
+        <div><kbd>1-4</kbd> Weapons</div>
+        <div><kbd>Space</kbd> Jump / Bhop</div>
+        <div><kbd>Shift</kbd> Walk</div>
+        <div><kbd>Ctrl</kbd> Crouch</div>
+        <div><kbd>B</kbd> Cheat Browser</div>
+        <div><kbd>C</kbd> Cheat Menu</div>
+        <div><kbd>E</kbd> Plant / Defuse</div>
+        <div><kbd>V</kbd> Hackusate</div>
+        <div><kbd>Tab</kbd> Scoreboard</div>
+        <div><kbd>T</kbd> Chat</div>
+        <div><kbd>R</kbd> Reload</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- IN-GAME HUD -->
+  <div id="hud" class="hidden">
+    <div id="radar-wrap">
+      <canvas id="radar-canvas" width="148" height="148"></canvas>
+    </div>
+    <div id="radar-label">de_dust2_04</div>
+
+    <div id="round-bar">
+      <span class="score-ct">CT <span id="score-ct">0</span> <small id="alive-ct" class="alive-pip">(4)</small></span>
+      <span class="round-timer" id="round-timer">1:30</span>
+      <span class="round-num-tag" id="round-num">R1</span>
+      <span class="score-t"><small id="alive-t" class="alive-pip">(4)</small> <span id="score-t">0</span> T</span>
+    </div>
+    <div id="bomb-banner" class="hidden">C4 PLANTED AT SITE A</div>
+    <div id="round-banner" class="hidden">
+      <div id="round-banner-title">COUNTER-TERRORISTS WIN</div>
+      <div id="round-banner-sub">Bomb has been defused!</div>
+    </div>
+
+    <div id="killfeed"></div>
+
+    <div id="lock-banner" class="hidden">CLICK TO LOCK AIM &amp; PLAY</div>
+
+    <div id="bomb-action-wrap" class="hidden">
+      <div id="bomb-action-label">HOLD [E] TO PLANT C4</div>
+      <div id="bomb-action-bar" class="hidden"><div id="bomb-action-fill"></div></div>
+    </div>
+
+    <div id="action-prompts">
+      [E] Plant/Defuse &nbsp;|&nbsp; [B] Hacks &amp; Buy &nbsp;|&nbsp; [G] Buy Guns &nbsp;|&nbsp; [C] Cheats &nbsp;|&nbsp; [V] Hackusate &nbsp;|&nbsp; [Tab] Scoreboard
+    </div>
+
+    <div id="hud-bottom">
+      <div class="hud-stat-group">
+        <div class="hud-stat">
+          <span class="label">HP</span>
+          <span id="hud-hp">100</span>
+          <span id="c4-badge" class="c4-badge hidden">C4</span>
+        </div>
+        <div class="hud-stat hud-armor">
+          <span class="label">ARM</span>
+          <span id="hud-armor">0</span>
+        </div>
+        <div class="hud-stat hud-money">
+          <span id="hud-money">$3500</span>
+        </div>
+      </div>
+      <div class="hud-center-info">
+        <div id="active-cheats-strip"></div>
+        <div id="weapon-bar">
+          <div class="wpn-slot active" data-w="ak47">[1] AK-47</div>
+          <div class="wpn-slot" data-w="awp">[2] AWP</div>
+          <div class="wpn-slot" data-w="deagle">[3] DEAGLE</div>
+          <div class="wpn-slot" data-w="knife">[4] KNIFE</div>
+        </div>
+      </div>
+      <div class="hud-stat">
+        <span class="label" id="hud-wpn-name">AK-47</span>
+        <span id="hud-ammo">30/90</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- CHAT -->
+  <div id="chat-wrap" class="hidden">
+    <div id="chat-messages"></div>
+    <input id="chat-input" class="hidden" type="text" maxlength="120" placeholder="Say something (Enter to send, Esc to cancel)..." />
+  </div>
+
+  <!-- DEATH / KILLCAM -->
+  <div id="death-banner" class="hidden">
+    <div id="death-title">ELIMINATED</div>
+    <div id="death-detail">Killed by ...</div>
+    <div id="death-sus" class="hidden">SUSPICIOUS KILL DETECTED</div><br />
+    <button id="btn-death-accuse" class="btn-hackusate">[V] HACKUSATE KILLER</button>
+  </div>
+
+  <!-- SPECTATOR BAR (while dead) -->
+  <div id="spectate-bar" class="hidden">
+    <div class="spec-top">
+      <span class="spec-tag">SPECTATING</span>
+      <span id="spec-name" class="spec-name">Teammate</span>
+      <span id="spec-hp" class="spec-hp">100 HP</span>
+      <span id="spec-wpn" class="spec-wpn">AK-47</span>
+    </div>
+    <div class="spec-hint">
+      [A/D] or [←/→] Switch Teammate &nbsp;|&nbsp; [Space] <span id="spec-mode-lbl">3rd Person</span> &nbsp;|&nbsp; [V] Hackusate
+    </div>
+  </div>
+
+  <!-- RETRO WIN98 CHEAT BROWSER (B) -->
+  <div id="browser-overlay" class="hidden">
+    <div class="win98-window">
+      <div class="win98-titlebar">
+        <span>Internet Exploder 6.0 — h4x-underground.2004</span>
+        <button id="btn-close-browser" class="win98-close">X</button>
+      </div>
+      <div class="win98-addressbar">
+        <span>Address</span>
+        <div class="win98-url">http://h4x-underground.2004/cs16/undetected-packs</div>
+        <span style="color:#008000;font-weight:bold;">● ONLINE</span>
+      </div>
+      <div class="win98-body">
+        <div class="forum-header">
+          <div>
+            <h2>// H4X-UNDERGROUND &amp; ARMORY</h2>
+            <div class="forum-marquee">★ SPEND MATCH CASH ON WEAPONS OR UNDETECTED CHEATS ★</div>
+          </div>
+          <div style="text-align:right;font-size:11px;color:#aaa;">
+            Cash: <strong id="browser-money" style="color:#4dff6b;font-size:14px;">$3500</strong><br />
+            Active: <strong id="browser-active-count" style="color:#39ff14;">0</strong> &nbsp;|&nbsp;
+            Risk: <strong id="browser-sus-risk" style="color:#ffba26;">CLEAN</strong>
+          </div>
+        </div>
+        <div class="browser-tabs">
+          <button id="tab-cheats" class="b-tab active">H4X DOWNLOADS (12)</button>
+          <button id="tab-buy" class="b-tab">WEAPON BUY MENU [G]</button>
+        </div>
+        <div id="cheat-grid" class="cheat-grid"></div>
+        <div id="buy-grid" class="cheat-grid hidden"></div>
+      </div>
+      <div class="win98-statusbar">
+        <span>Tip: Subtle cheats (Radar, No Recoil) are hard to prove. Spinbot gets you banned fast!</span>
+        <span>Press [B] or [ESC] to close</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- COMPACT CHEAT MENU (C) -->
+  <div id="cheat-menu" class="hidden">
+    <h3>
+      <span>// INJECTED MENU</span>
+      <span style="color:#aaa;font-size:10px;">[C] CLOSE</span>
+    </h3>
+    <div id="cheat-menu-list"></div>
+  </div>
+
+  <!-- SCOREBOARD (TAB) -->
+  <div id="scoreboard" class="hidden">
+    <div class="sb-box">
+      <div class="sb-header">
+        <span>BANHAMMER '04 — de_dust2_04</span>
+        <span id="sb-room-lbl">ROOM: DE_DUST2_04</span>
+      </div>
+      <table class="sb-table">
+        <thead>
+          <tr>
+            <th>TEAM</th>
+            <th>PLAYER</th>
+            <th>K</th>
+            <th>D</th>
+            <th>HS%</th>
+            <th>STATUS</th>
+            <th>ACTION</th>
+          </tr>
+        </thead>
+        <tbody id="sb-body"></tbody>
+      </table>
+      <div style="font-size:11px;color:#999;text-align:right;">
+        Hold/press [Tab] to close • Click [HACKUSATE] to call an Admin Trial
+      </div>
+    </div>
+  </div>
+
+  <!-- ADMIN TRIAL MODAL -->
+  <div id="trial-overlay" class="hidden">
+    <div class="trial-box">
+      <div class="trial-tag">⚠ ADMIN TRIAL IN SESSION ⚠</div>
+      <h2 id="trial-target-name">PlayerName</h2>
+      <div class="trial-reason" id="trial-reason">Accused by Admin of Wallhacking</div>
+      <div class="evidence-grid">
+        <div class="ev-card"><div class="ev-val" id="ev-kd">0/0</div><div class="ev-lbl">K / D</div></div>
+        <div class="ev-card"><div class="ev-val" id="ev-hs">0%</div><div class="ev-lbl">HEADSHOT %</div></div>
+        <div class="ev-card"><div class="ev-val" id="ev-sus">0</div><div class="ev-lbl">SUS SCORE</div></div>
+        <div class="ev-card"><div class="ev-val" id="ev-snaps">0</div><div class="ev-lbl">AIM SNAPS</div></div>
+        <div class="ev-card"><div class="ev-val" id="ev-prefires">0</div><div class="ev-lbl">PRE-FIRES</div></div>
+        <div class="ev-card"><div class="ev-val" id="ev-spins">0</div><div class="ev-lbl">SPIN TICKS</div></div>
+      </div>
+      <div class="vote-bars">
+        <button id="btn-vote-ban" class="vote-btn ban">[1] BAN (<span id="vote-ban-cnt">0</span>)</button>
+        <button id="btn-vote-inno" class="vote-btn innocent">[2] INNOCENT (<span id="vote-inno-cnt">0</span>)</button>
+      </div>
+      <div class="trial-timer-bar"><div id="trial-timer-fill"></div></div>
+    </div>
+  </div>
+
+  <!-- VERDICT SLAM -->
+  <div id="verdict-overlay" class="hidden">
+    <div id="verdict-box" class="verdict-box">
+      <div id="verdict-stamp" class="verdict-stamp">BANNED!</div>
+      <div id="verdict-detail" class="verdict-detail"></div>
+      <div id="verdict-cheats" class="verdict-cheats"></div>
+    </div>
+  </div>
+
+  <script type="module" src="js/game.js"></script>
+</body>
+</html>
