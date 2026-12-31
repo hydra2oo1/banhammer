@@ -1,0 +1,9 @@
+{
+  "name": "banhammer-04",
+  "version": "1.0.0",
+  "description": "BANHAMMER '04 - A retro 3D tactical shooter where cheating is built in and social deduction gets your friends banned.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  }
+}
