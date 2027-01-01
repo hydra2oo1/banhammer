@@ -39,20 +39,24 @@ export const GRID = [
 ];
 
 export const PROPS = [
-  { kind: 'crate',  r: 1, c: 1,  ox: -1.8, oz:  1.8, level: 'lower' },
-  { kind: 'crate',  r: 2, c: 10, ox:  1.6, oz: -1.6, level: 'upper' },
-  { kind: 'tall',   r: 5, c: 4,  ox: -1.8, oz:  0.0, level: 'lower' },
-  { kind: 'tall',   r: 9, c: 1,  ox:  1.8, oz: -1.8, level: 'upper' },
-  { kind: 'crate',  r: 9, c: 1,  ox:  0.0, oz: -1.8, level: 'upper' },
-  { kind: 'crate',  r: 9, c: 1,  ox: -1.8, oz: -1.8, level: 'upper' },
-  { kind: 'tall',   r: 2, c: 8,  ox: -1.8, oz: -1.8, level: 'upper' },
-  { kind: 'crate',  r: 2, c: 8,  ox:  1.8, oz: -1.8, level: 'upper' },
-  { kind: 'crate',  r: 1, c: 8,  ox:  1.8, oz:  1.8, level: 'upper' },
-  { kind: 'crate',  r: 2, c: 1,  ox:  1.8, oz:  1.8, level: 'lower' },
-  { kind: 'door_h', r: 5, c: 11, ox:  0.0, oz:  0.0, level: 'lower' },
-  { kind: 'door_h', r: 7, c: 4,  ox:  0.0, oz:  0.0, level: 'lower' },
-  { kind: 'door_h', r: 3, c: 4,  ox:  0.0, oz:  0.0, level: 'lower' },
-  { kind: 'crate',  r: 4, c: 4,  ox:  1.8, oz:  0.0, level: 'lower' }
+  { kind: 'crate',  r: 1, c: 1,  ox: -1.80, oz:  1.80, level: 'lower' },
+  { kind: 'door_h', r: 5, c: 11, ox:  0.00, oz:  0.00, level: 'lower' },
+  { kind: 'door_h', r: 7, c: 4,  ox:  0.00, oz:  0.00, level: 'lower' },
+  { kind: 'door_h', r: 3, c: 4,  ox:  0.00, oz:  0.00, level: 'lower' },
+  { kind: 'tall',   r: 6, c: 4,  ox: -2.85, oz: -2.85, level: 'lower' },
+  { kind: 'tall',   r: 4, c: 4,  ox:  2.85, oz:  0.00, level: 'lower' },
+  { kind: 'tall',   r: 9, c: 1,  ox:  2.85, oz: -2.85, level: 'upper' },
+  { kind: 'crate',  r: 9, c: 1,  ox:  0.95, oz: -2.85, level: 'upper' },
+  { kind: 'crate',  r: 9, c: 1,  ox: -0.95, oz: -2.85, level: 'upper' },
+  { kind: 'tall',   r: 2, c: 8,  ox: -2.85, oz: -2.85, level: 'upper' },
+  { kind: 'crate',  r: 2, c: 8,  ox: -0.95, oz: -2.85, level: 'upper' },
+  { kind: 'crate',  r: 1, c: 8,  ox: -0.95, oz:  2.85, level: 'upper' },
+  { kind: 'crate',  r: 1, c: 8,  ox:  0.95, oz:  2.85, level: 'upper' },
+  { kind: 'tall',   r: 1, c: 11, ox: -2.85, oz: -2.85, level: 'upper' },
+  { kind: 'crate',  r: 1, c: 11, ox: -2.85, oz: -0.95, level: 'upper' },
+  { kind: 'crate',  r: 1, c: 11, ox: -2.85, oz:  0.95, level: 'upper' },
+  { kind: 'tall',   r: 2, c: 2,  ox:  2.85, oz:  2.85, level: 'lower' },
+  { kind: 'tall',   r: 4, c: 11, ox: -2.85, oz: -2.85, level: 'lower' }
 ];
 
 function cellCenter(col, row) {
@@ -162,15 +166,15 @@ function buildFromGrid() {
       const h = p.kind === 'tall' ? 2.6 : 1.8;
       boxes.push({ x: px, y: baseY + h / 2, z: pz, w: 1.8, h, d: 1.8, type: 'crate' });
     } else if (p.kind === 'door_h') {
-      // Twin wooden door leaves leaving a crisp 3.3m walkable center doorway + overhead lintel
-      const leafW = 2.1;
+      // Tight CS-style double doors leaving a crisp 1.8m tactical gap + overhead lintel
+      const leafW = 2.85;
       const thick = 0.65;
       const dh = 2.85;
       boxes.push({ x: x - (CELL / 2 - leafW / 2), y: baseY + dh / 2, z, w: leafW, h: dh, d: thick, type: 'door' });
       boxes.push({ x: x + (CELL / 2 - leafW / 2), y: baseY + dh / 2, z, w: leafW, h: dh, d: thick, type: 'door' });
       boxes.push({ x, y: baseY + dh + 0.35, z, w: CELL, h: 0.7, d: thick, type: 'door' });
     } else if (p.kind === 'door_v') {
-      const leafD = 2.1;
+      const leafD = 2.85;
       const thick = 0.65;
       const dh = 2.85;
       boxes.push({ x, y: baseY + dh / 2, z: z - (CELL / 2 - leafD / 2), w: thick, h: dh, d: leafD, type: 'door' });
