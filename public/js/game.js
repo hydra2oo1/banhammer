@@ -1754,6 +1754,7 @@ function startNewRound(increment = false) {
   for (const ent of entities.values()) {
     ent.predDeadUntil = 0;
     ent.predHitUntil = 0;
+    ent.radarRevealUntil = 0;
     if (ent.isBot && !ent.banned) {
       const slot = ent.team === 'CT' ? ctSlot++ : tSlot++;
       ent.pos.copy(getRandomSpawn(ent.team, slot));
@@ -3169,6 +3170,11 @@ net.on('peer_shoot', (msg) => {
     );
   }
   sound.playShot(msg.weapon, 0.25);
+  if (ent && ent.team !== player.team && msg.weapon !== 'knife') {
+    ent.radarRevealUntil = performance.now() + 2200;
+    ent.radarShotX = msg.origin ? msg.origin.x : ent.pos.x;
+    ent.radarShotZ = msg.origin ? msg.origin.z : ent.pos.z;
+  }
   if (msg.hitPlayerId === net.id && msg.damage > 0) {
     damageLocal(msg.damage, ent?.name || 'Enemy', msg.id, ent?.team || 'T', msg.weapon, msg.headshot, !!ent?.spinbot);
   }
@@ -3669,6 +3675,11 @@ function updateBots(dt) {
 
         spawnTracer(eye, endPos, hasAimbot ? 0xff5555 : 0xffdf66);
         if (targetDist < 42) sound.playShot(bot.weapon, 0.18 * (1 - targetDist / 50));
+        if (bot.team !== player.team && bot.weapon !== 'knife') {
+          bot.radarRevealUntil = performance.now() + 2200;
+          bot.radarShotX = bot.pos.x;
+          bot.radarShotZ = bot.pos.z;
+        }
 
         if (hasAimbot) { bot.snaps++; bot.susScore += 4.5; }
         if (bot.activeCheats.has('wallhack')) bot.susScore += 1.5;
@@ -4477,8 +4488,8 @@ function drawRadar() {
   ctx.fillStyle = '#1b1f22';
   ctx.fillRect(0, 0, size, size);
 
-  // Zoomed top-down map rotated so player's forward aim is ALWAYS UP!
-  const zoom = 2.6; // pixels per world unit
+  // Zoomed-out top-down map rotated so player's forward aim is ALWAYS UP!
+  const zoom = 1.95; // pixels per world unit (zoomed out for better map awareness)
   const pxPerMap = MINIMAP_RES / (MAP_HALF * 2);
   const scaleDraw = zoom / pxPerMap;
   const playerMapX = (player.pos.x + MAP_HALF) * pxPerMap;
@@ -4552,13 +4563,17 @@ function drawRadar() {
     ctx.stroke();
   }
 
-  // Teammates (and enemies if Radar Hack is active!)
+  // Teammates, Radar Hack live enemies, and gunfire-revealed enemy blips
+  const nowMs = performance.now();
   for (const ent of entities.values()) {
     if (!ent.alive || ent.banned) continue;
     const isTeammate = ent.team === player.team;
-    if (!isTeammate && !hasRadarHack) continue;
+    const isShotRevealed = !isTeammate && !hasRadarHack && nowMs < (ent.radarRevealUntil || 0);
+    if (!isTeammate && !hasRadarHack && !isShotRevealed) continue;
 
-    let [px, py] = worldToRadar(ent.pos.x, ent.pos.z);
+    const wx = isShotRevealed ? ent.radarShotX : ent.pos.x;
+    const wz = isShotRevealed ? ent.radarShotZ : ent.pos.z;
+    let [px, py] = worldToRadar(wx, wz);
     // Clamp off-radar blips neatly to rim
     const ox = px - half, oy = py - half;
     const dist = Math.hypot(ox, oy);
@@ -4566,6 +4581,34 @@ function drawRadar() {
     if (dist > maxR) {
       px = half + (ox / dist) * maxR;
       py = half + (oy / dist) * maxR;
+    }
+
+    if (isShotRevealed) {
+      const rem = ent.radarRevealUntil - nowMs;
+      const alpha = Math.min(1, rem / 1400);
+      const age = 2200 - rem;
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      // Expanding red gunfire sound-ripple ring for the first 600ms after firing
+      if (age < 600) {
+        const ringT = age / 600;
+        ctx.strokeStyle = '#ff5245';
+        ctx.lineWidth = 1.6;
+        ctx.globalAlpha = alpha * (1 - ringT);
+        ctx.beginPath();
+        ctx.arc(px, py, 4.5 + ringT * 10, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.globalAlpha = alpha;
+      }
+      ctx.fillStyle = '#ff3b2f';
+      ctx.strokeStyle = '#000';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(px, py, 4.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+      continue;
     }
 
     ctx.fillStyle = isTeammate ? '#4db8ff' : '#ff3333';

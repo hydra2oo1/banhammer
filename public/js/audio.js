@@ -1,10 +1,15 @@
-// Synthesized Retro CS 1.6 / Windows XP Sound Engine (Web Audio API)
+// Layered Tactical Web Audio Engine (Gunshots, Courtyard Slapback Reverb, Foley & Footsteps)
 class SoundEngine {
   constructor() {
     this.ctx = null;
     this.noiseBuffer = null;
+    this.pinkBuffer = null;
+    this.reverbNode = null;
+    this.reverbSend = null;
+    this.shaper = null;
+    this.compressor = null;
     this.muted = false;
-    this.masterVol = 0.8;
+    this.masterVol = 0.82;
     this.sfxVol = 1.0;
     this.uiVol = 0.85;
     this.envVol = 0.9;
@@ -12,6 +17,7 @@ class SoundEngine {
     this.sfxGain = null;
     this.uiGain = null;
     this.envGain = null;
+    this.stepAlt = 0;
   }
 
   ensure() {
@@ -19,21 +25,81 @@ class SoundEngine {
       const AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return null;
       this.ctx = new AC();
+
+      // Master bus: compressor prevents clipping when multiple guns/explosions overlap
+      this.compressor = this.ctx.createDynamicsCompressor();
+      this.compressor.threshold.value = -10;
+      this.compressor.knee.value = 14;
+      this.compressor.ratio.value = 6;
+      this.compressor.attack.value = 0.003;
+      this.compressor.release.value = 0.14;
+
       this.masterGain = this.ctx.createGain();
       this.sfxGain = this.ctx.createGain();
       this.uiGain = this.ctx.createGain();
       this.envGain = this.ctx.createGain();
-      this.sfxGain.connect(this.masterGain);
-      this.uiGain.connect(this.masterGain);
-      this.envGain.connect(this.masterGain);
+
+      // Subtle warm soft-clip wave shaper for punchy firearm transients
+      this.shaper = this.ctx.createWaveShaper();
+      this.shaper.curve = this.makeSoftClipCurve(2.2);
+      this.shaper.oversample = '2x';
+
+      // Procedural courtyard / sandstone wall slapback reverb
+      this.reverbNode = this.ctx.createConvolver();
+      this.reverbNode.buffer = this.createImpulseResponse(0.46, 2.8);
+      this.reverbSend = this.ctx.createGain();
+      this.reverbSend.gain.value = 0.24;
+      this.reverbFilter = this.ctx.createBiquadFilter();
+      this.reverbFilter.type = 'lowpass';
+      this.reverbFilter.frequency.value = 2600;
+
+      this.reverbSend.connect(this.reverbNode);
+      this.reverbNode.connect(this.reverbFilter);
+      this.reverbFilter.connect(this.masterGain);
+
+      this.sfxGain.connect(this.shaper);
+      this.shaper.connect(this.compressor);
+      this.uiGain.connect(this.compressor);
+      this.envGain.connect(this.compressor);
+      this.compressor.connect(this.masterGain);
       this.masterGain.connect(this.ctx.destination);
+
       this.applyVolumes();
-      this.createNoiseBuffer();
+      this.createNoiseBuffers();
     }
     if (this.ctx.state === 'suspended') {
       this.ctx.resume().catch(() => {});
     }
     return this.ctx;
+  }
+
+  makeSoftClipCurve(drive = 2.0) {
+    const n = 512;
+    const curve = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const x = (i * 2) / n - 1;
+      curve[i] = Math.tanh(x * drive) / Math.tanh(drive);
+    }
+    return curve;
+  }
+
+  createImpulseResponse(duration = 0.45, decay = 2.8) {
+    const sr = this.ctx.sampleRate;
+    const len = Math.floor(sr * duration);
+    const ir = this.ctx.createBuffer(2, len, sr);
+    for (let ch = 0; ch < 2; ch++) {
+      const data = ir.getChannelData(ch);
+      for (let i = 0; i < len; i++) {
+        const t = i / len;
+        // Early discrete sandstone wall slapback taps + diffused tail
+        const early =
+          (i === Math.floor(sr * 0.042) ? 0.55 : 0) +
+          (i === Math.floor(sr * 0.088) ? 0.34 : 0) +
+          (i === Math.floor(sr * 0.145) ? 0.2 : 0);
+        data[i] = (Math.random() * 2 - 1) * Math.pow(1 - t, decay) * 0.55 + early * (ch === 0 ? 1 : -0.9);
+      }
+    }
+    return ir;
   }
 
   applyVolumes() {
@@ -59,15 +125,81 @@ class SoundEngine {
     return this.sfxGain || this.ctx.destination;
   }
 
-  createNoiseBuffer() {
-    const sampleRate = this.ctx.sampleRate;
-    const length = sampleRate * 1.0;
-    const buffer = this.ctx.createBuffer(1, length, sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < length; i++) {
-      data[i] = Math.random() * 2 - 1;
+  createNoiseBuffers() {
+    const sr = this.ctx.sampleRate;
+    const len = Math.floor(sr * 1.4);
+    const white = this.ctx.createBuffer(1, len, sr);
+    const wd = white.getChannelData(0);
+    for (let i = 0; i < len; i++) wd[i] = Math.random() * 2 - 1;
+    this.noiseBuffer = white;
+
+    // Pink noise (warmer, fuller natural roar for blasts, guns, and footsteps)
+    const pink = this.ctx.createBuffer(1, len, sr);
+    const pd = pink.getChannelData(0);
+    let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+    for (let i = 0; i < len; i++) {
+      const w = Math.random() * 2 - 1;
+      b0 = 0.99886 * b0 + w * 0.0555179;
+      b1 = 0.99332 * b1 + w * 0.0750759;
+      b2 = 0.96900 * b2 + w * 0.1538520;
+      b3 = 0.86650 * b3 + w * 0.3104856;
+      b4 = 0.55000 * b4 + w * 0.5329522;
+      b5 = -0.7616 * b5 - w * 0.0168980;
+      pd[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * 0.5362) * 0.14;
+      b6 = w * 0.115926;
     }
-    this.noiseBuffer = buffer;
+    this.pinkBuffer = pink;
+  }
+
+  // Helper: quick noise burst with filter sweep & optional courtyard reverb send
+  noiseBurst(ctx, {
+    buffer = this.noiseBuffer, start = ctx.currentTime, dur = 0.12,
+    type = 'lowpass', freqStart = 2000, freqEnd = 400, q = 0.9,
+    gainVal = 0.3, attack = 0.002, bus = 'sfx', rev = 0, rate = 1.0
+  }) {
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    src.playbackRate.value = rate;
+    const f = ctx.createBiquadFilter();
+    f.type = type;
+    f.Q.value = q;
+    f.frequency.setValueAtTime(Math.max(40, freqStart), start);
+    if (freqEnd !== freqStart) {
+      f.frequency.exponentialRampToValueAtTime(Math.max(40, freqEnd), start + dur);
+    }
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, start);
+    g.gain.linearRampToValueAtTime(gainVal, start + attack);
+    g.gain.exponentialRampToValueAtTime(0.0008, start + dur);
+    src.connect(f).connect(g);
+    g.connect(this.bus(bus));
+    if (rev > 0 && this.reverbSend) {
+      const rg = ctx.createGain();
+      rg.gain.value = rev;
+      g.connect(rg).connect(this.reverbSend);
+    }
+    src.start(start);
+    src.stop(start + dur + 0.02);
+  }
+
+  // Helper: punchy pitch-dropped oscillator body/transient
+  tone(ctx, {
+    start = ctx.currentTime, dur = 0.1, type = 'triangle',
+    fStart = 180, fEnd = 45, gainVal = 0.25, attack = 0.001, bus = 'sfx'
+  }) {
+    const osc = ctx.createOscillator();
+    osc.type = type;
+    osc.frequency.setValueAtTime(Math.max(20, fStart), start);
+    if (fEnd !== fStart) {
+      osc.frequency.exponentialRampToValueAtTime(Math.max(20, fEnd), start + dur);
+    }
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, start);
+    g.gain.linearRampToValueAtTime(gainVal, start + attack);
+    g.gain.exponentialRampToValueAtTime(0.0008, start + dur);
+    osc.connect(g).connect(this.bus(bus));
+    osc.start(start);
+    osc.stop(start + dur + 0.02);
   }
 
   playShot(weapon, volume = 0.35) {
@@ -75,241 +207,119 @@ class SoundEngine {
     const ctx = this.ensure();
     if (!ctx) return;
     const now = ctx.currentTime;
+    const jitter = 0.94 + Math.random() * 0.12; // subtle organic pitch variation every shot
+    const v = volume;
 
     if (weapon === 'knife') {
-      const src = ctx.createBufferSource();
-      src.buffer = this.noiseBuffer;
-      const filter = ctx.createBiquadFilter();
-      filter.type = 'bandpass';
-      filter.frequency.setValueAtTime(1800, now);
-      filter.frequency.exponentialRampToValueAtTime(600, now + 0.12);
-      const gain = ctx.createGain();
-      gain.gain.setValueAtTime(0.18 * volume, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
-      src.connect(filter).connect(gain).connect(this.bus('sfx'));
-      src.start(now);
-      src.stop(now + 0.13);
+      // Crisp steel whoosh + subtle shimmer ring
+      this.noiseBurst(ctx, { start: now, dur: 0.13, type: 'bandpass', freqStart: 2200 * jitter, freqEnd: 520, q: 1.4, gainVal: 0.24 * v, attack: 0.015 });
+      this.tone(ctx, { start: now, dur: 0.09, type: 'sine', fStart: 1450 * jitter, fEnd: 920, gainVal: 0.045 * v });
       return;
     }
 
-    // Gun noise burst
-    const src = ctx.createBufferSource();
-    src.buffer = this.noiseBuffer;
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-
-    const osc = ctx.createOscillator();
-    const oscGain = ctx.createGain();
-    const gain = ctx.createGain();
-
     if (weapon === 'awp') {
-      filter.frequency.setValueAtTime(2800, now);
-      filter.frequency.exponentialRampToValueAtTime(180, now + 0.55);
-      gain.gain.setValueAtTime(0.8 * volume, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.65);
-
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(135, now);
-      osc.frequency.exponentialRampToValueAtTime(28, now + 0.4);
-      oscGain.gain.setValueAtTime(0.55 * volume, now);
-      oscGain.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
-      osc.connect(oscGain).connect(this.bus('sfx'));
-      osc.start(now);
-      osc.stop(now + 0.46);
-      src.connect(filter).connect(gain).connect(this.bus('sfx'));
-      src.start(now);
-      src.stop(now + 0.66);
-    } else if (weapon === 'shotgun') {
-      // Booming 12-gauge double-barrel shotgun blast
-      filter.type = 'lowpass';
-      filter.frequency.setValueAtTime(3600, now);
-      filter.frequency.exponentialRampToValueAtTime(220, now + 0.42);
-      gain.gain.setValueAtTime(0.82 * volume, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
-
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(115, now);
-      osc.frequency.exponentialRampToValueAtTime(26, now + 0.28);
-      oscGain.gain.setValueAtTime(0.6 * volume, now);
-      oscGain.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
-      osc.connect(oscGain).connect(this.bus('sfx'));
-      osc.start(now);
-      osc.stop(now + 0.34);
-      src.connect(filter).connect(gain).connect(this.bus('sfx'));
-      src.start(now);
-      src.stop(now + 0.5);
-    } else if (weapon === 'sa1216') {
-      // Punchy rapid-cycling 12-gauge auto shotgun thump
-      filter.type = 'lowpass';
-      filter.frequency.setValueAtTime(3200, now);
-      filter.frequency.exponentialRampToValueAtTime(260, now + 0.28);
-      gain.gain.setValueAtTime(0.66 * volume, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
-
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(128, now);
-      osc.frequency.exponentialRampToValueAtTime(32, now + 0.2);
-      oscGain.gain.setValueAtTime(0.46 * volume, now);
-      oscGain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
-      osc.connect(oscGain).connect(this.bus('sfx'));
-      osc.start(now);
-      osc.stop(now + 0.23);
-      src.connect(filter).connect(gain).connect(this.bus('sfx'));
-      src.start(now);
-      src.stop(now + 0.32);
-    } else if (weapon === 'fcar') {
-      // Crisp tactical 7.62 carbine crack
-      filter.type = 'lowpass';
-      filter.frequency.setValueAtTime(3200, now);
-      filter.frequency.exponentialRampToValueAtTime(420, now + 0.14);
-      gain.gain.setValueAtTime(0.46 * volume, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
-
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(175, now);
-      osc.frequency.exponentialRampToValueAtTime(52, now + 0.08);
-      oscGain.gain.setValueAtTime(0.24 * volume, now);
-      oscGain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
-      osc.connect(oscGain).connect(this.bus('sfx'));
-      osc.start(now);
-      osc.stop(now + 0.095);
-      src.connect(filter).connect(gain).connect(this.bus('sfx'));
-      src.start(now);
-      src.stop(now + 0.17);
-    } else if (weapon === 'lewis') {
-      // Deep heavy chugging LMG thump
-      filter.type = 'lowpass';
-      filter.frequency.setValueAtTime(2100, now);
-      filter.frequency.exponentialRampToValueAtTime(260, now + 0.22);
-      gain.gain.setValueAtTime(0.56 * volume, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
-
-      osc.type = 'square';
-      osc.frequency.setValueAtTime(125, now);
-      osc.frequency.exponentialRampToValueAtTime(38, now + 0.12);
-      oscGain.gain.setValueAtTime(0.32 * volume, now);
-      oscGain.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
-      osc.connect(oscGain).connect(this.bus('sfx'));
-      osc.start(now);
-      osc.stop(now + 0.14);
-      src.connect(filter).connect(gain).connect(this.bus('sfx'));
-      src.start(now);
-      src.stop(now + 0.25);
-    } else if (weapon === 'lh1') {
-      // Sharp loud semi-auto DMR bark
-      filter.type = 'lowpass';
-      filter.frequency.setValueAtTime(3800, now);
-      filter.frequency.exponentialRampToValueAtTime(320, now + 0.26);
-      gain.gain.setValueAtTime(0.62 * volume, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
-
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(195, now);
-      osc.frequency.exponentialRampToValueAtTime(42, now + 0.14);
-      oscGain.gain.setValueAtTime(0.38 * volume, now);
-      oscGain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
-      osc.connect(oscGain).connect(this.bus('sfx'));
-      osc.start(now);
-      osc.stop(now + 0.17);
-      src.connect(filter).connect(gain).connect(this.bus('sfx'));
-      src.start(now);
-      src.stop(now + 0.29);
-    } else if (weapon === 'p90') {
-      // Crisp high-RPM 5.7mm P90 crack
-      filter.type = 'bandpass';
-      filter.frequency.setValueAtTime(2200, now);
-      filter.frequency.exponentialRampToValueAtTime(640, now + 0.095);
-      filter.Q.setValueAtTime(0.85, now);
-      gain.gain.setValueAtTime(0.4 * volume, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
-
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(205, now);
-      osc.frequency.exponentialRampToValueAtTime(62, now + 0.055);
-      oscGain.gain.setValueAtTime(0.2 * volume, now);
-      oscGain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
-      osc.connect(oscGain).connect(this.bus('sfx'));
-      osc.start(now);
-      osc.stop(now + 0.065);
-      src.connect(filter).connect(gain).connect(this.bus('sfx'));
-      src.start(now);
-      src.stop(now + 0.115);
-    } else if (weapon === 'v9s') {
-      // Crisp tight suppressed pistol *phut-tick*
-      filter.type = 'bandpass';
-      filter.frequency.setValueAtTime(1750, now);
-      filter.frequency.exponentialRampToValueAtTime(620, now + 0.07);
-      filter.Q.setValueAtTime(1.25, now);
-      gain.gain.setValueAtTime(0.28 * volume, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.085);
-
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(280, now);
-      osc.frequency.exponentialRampToValueAtTime(95, now + 0.045);
-      oscGain.gain.setValueAtTime(0.14 * volume, now);
-      oscGain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
-      osc.connect(oscGain).connect(this.bus('sfx'));
-      osc.start(now);
-      osc.stop(now + 0.055);
-      src.connect(filter).connect(gain).connect(this.bus('sfx'));
-      src.start(now);
-      src.stop(now + 0.09);
-    } else if (weapon === 'm11') {
-      // Tight suppressed MAC-11 rapid pneumatic pop
-      filter.type = 'bandpass';
-      filter.frequency.setValueAtTime(1450, now);
-      filter.frequency.exponentialRampToValueAtTime(520, now + 0.065);
-      filter.Q.setValueAtTime(1.1, now);
-      gain.gain.setValueAtTime(0.3 * volume, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
-
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(240, now);
-      osc.frequency.exponentialRampToValueAtTime(75, now + 0.04);
-      oscGain.gain.setValueAtTime(0.16 * volume, now);
-      oscGain.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
-      osc.connect(oscGain).connect(this.bus('sfx'));
-      osc.start(now);
-      osc.stop(now + 0.05);
-      src.connect(filter).connect(gain).connect(this.bus('sfx'));
-      src.start(now);
-      src.stop(now + 0.08);
-    } else if (weapon === 'deagle') {
-      filter.frequency.setValueAtTime(3400, now);
-      filter.frequency.exponentialRampToValueAtTime(300, now + 0.28);
-      gain.gain.setValueAtTime(0.55 * volume, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
-
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(210, now);
-      osc.frequency.exponentialRampToValueAtTime(42, now + 0.16);
-      oscGain.gain.setValueAtTime(0.4 * volume, now);
-      oscGain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
-      osc.connect(oscGain).connect(this.bus('sfx'));
-      osc.start(now);
-      osc.stop(now + 0.2);
-      src.connect(filter).connect(gain).connect(this.bus('sfx'));
-      src.start(now);
-      src.stop(now + 0.32);
-    } else {
-      // AK-47 crisp punch
-      filter.frequency.setValueAtTime(2600, now);
-      filter.frequency.exponentialRampToValueAtTime(380, now + 0.16);
-      gain.gain.setValueAtTime(0.45 * volume, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.17);
-
-      osc.type = 'square';
-      osc.frequency.setValueAtTime(160, now);
-      osc.frequency.exponentialRampToValueAtTime(48, now + 0.08);
-      oscGain.gain.setValueAtTime(0.22 * volume, now);
-      oscGain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
-      osc.connect(oscGain).connect(this.bus('sfx'));
-      osc.start(now);
-      osc.stop(now + 0.1);
-      src.connect(filter).connect(gain).connect(this.bus('sfx'));
-      src.start(now);
-      src.stop(now + 0.18);
+      // Massive chest-rattling sniper cannon + canyon slapback + subtle bolt echo
+      this.noiseBurst(ctx, { start: now, dur: 0.028, type: 'highpass', freqStart: 1800, freqEnd: 1200, gainVal: 0.95 * v, rev: 0.55 });
+      this.noiseBurst(ctx, { buffer: this.pinkBuffer, start: now, dur: 0.58, type: 'lowpass', freqStart: 3400 * jitter, freqEnd: 160, gainVal: 0.92 * v, rev: 0.72 });
+      this.noiseBurst(ctx, { start: now + 0.01, dur: 0.34, type: 'bandpass', freqStart: 950, freqEnd: 260, q: 0.7, gainVal: 0.55 * v, rev: 0.45 });
+      this.tone(ctx, { start: now, dur: 0.36, type: 'sawtooth', fStart: 142 * jitter, fEnd: 26, gainVal: 0.58 * v });
+      this.tone(ctx, { start: now, dur: 0.46, type: 'sine', fStart: 78, fEnd: 24, gainVal: 0.5 * v });
+      // Subtle mechanical bolt pull-snap right after echo if close (loud shot)
+      if (v > 0.25) {
+        this.noiseBurst(ctx, { start: now + 0.38, dur: 0.05, type: 'bandpass', freqStart: 2800, freqEnd: 1900, q: 2.8, gainVal: 0.14 * v });
+        this.noiseBurst(ctx, { start: now + 0.52, dur: 0.045, type: 'bandpass', freqStart: 3400, freqEnd: 2400, q: 3.2, gainVal: 0.18 * v });
+      }
+      return;
     }
+
+    if (weapon === 'shotgun') {
+      // Thunderous double-barrel 12-gauge blast
+      this.noiseBurst(ctx, { start: now, dur: 0.032, type: 'highpass', freqStart: 1500, freqEnd: 900, gainVal: 0.88 * v, rev: 0.5 });
+      this.noiseBurst(ctx, { buffer: this.pinkBuffer, start: now, dur: 0.46, type: 'lowpass', freqStart: 4200 * jitter, freqEnd: 190, gainVal: 0.92 * v, rev: 0.62 });
+      this.noiseBurst(ctx, { start: now, dur: 0.26, type: 'bandpass', freqStart: 720, freqEnd: 220, q: 0.65, gainVal: 0.62 * v });
+      this.tone(ctx, { start: now, dur: 0.28, type: 'sawtooth', fStart: 122 * jitter, fEnd: 26, gainVal: 0.56 * v });
+      this.tone(ctx, { start: now, dur: 0.34, type: 'sine', fStart: 88, fEnd: 24, gainVal: 0.48 * v });
+      return;
+    }
+
+    if (weapon === 'sa1216') {
+      // Punchy rapid-cycling 12-gauge auto shotgun + rotating drum bolt clack
+      this.noiseBurst(ctx, { start: now, dur: 0.022, type: 'highpass', freqStart: 1700, freqEnd: 1100, gainVal: 0.72 * v, rev: 0.4 });
+      this.noiseBurst(ctx, { buffer: this.pinkBuffer, start: now, dur: 0.28, type: 'lowpass', freqStart: 3600 * jitter, freqEnd: 230, gainVal: 0.82 * v, rev: 0.45 });
+      this.tone(ctx, { start: now, dur: 0.19, type: 'sawtooth', fStart: 138 * jitter, fEnd: 30, gainVal: 0.48 * v });
+      this.tone(ctx, { start: now, dur: 0.22, type: 'sine', fStart: 92, fEnd: 28, gainVal: 0.36 * v });
+      // Metallic cycling bolt clack
+      this.noiseBurst(ctx, { start: now + 0.075, dur: 0.04, type: 'bandpass', freqStart: 2500 * jitter, freqEnd: 1600, q: 2.6, gainVal: 0.18 * v });
+      return;
+    }
+
+    if (weapon === 'lh1') {
+      // Sharp loud battle-rifle / DMR bark with punchy desert echo
+      this.noiseBurst(ctx, { start: now, dur: 0.02, type: 'highpass', freqStart: 2100, freqEnd: 1400, gainVal: 0.78 * v, rev: 0.48 });
+      this.noiseBurst(ctx, { buffer: this.pinkBuffer, start: now, dur: 0.28, type: 'lowpass', freqStart: 3900 * jitter, freqEnd: 280, gainVal: 0.78 * v, rev: 0.56 });
+      this.tone(ctx, { start: now, dur: 0.16, type: 'triangle', fStart: 210 * jitter, fEnd: 40, gainVal: 0.42 * v });
+      this.noiseBurst(ctx, { start: now + 0.045, dur: 0.032, type: 'bandpass', freqStart: 3200, freqEnd: 2100, q: 2.8, gainVal: 0.14 * v });
+      return;
+    }
+
+    if (weapon === 'lewis') {
+      // Deep heavy vintage chugging LMG thump + pan-mag clatter
+      this.noiseBurst(ctx, { start: now, dur: 0.018, type: 'highpass', freqStart: 1600, freqEnd: 950, gainVal: 0.6 * v, rev: 0.38 });
+      this.noiseBurst(ctx, { buffer: this.pinkBuffer, start: now, dur: 0.24, type: 'lowpass', freqStart: 2400 * jitter, freqEnd: 240, gainVal: 0.72 * v, rev: 0.42 });
+      this.tone(ctx, { start: now, dur: 0.14, type: 'square', fStart: 132 * jitter, fEnd: 36, gainVal: 0.32 * v });
+      this.tone(ctx, { start: now + 0.055, dur: 0.035, type: 'triangle', fStart: 620 * jitter, fEnd: 380, gainVal: 0.09 * v });
+      return;
+    }
+
+    if (weapon === 'fcar') {
+      // Tight modern high-velocity tactical carbine crack + crisp transient
+      this.noiseBurst(ctx, { start: now, dur: 0.015, type: 'highpass', freqStart: 2600, freqEnd: 1600, gainVal: 0.72 * v, rev: 0.34 });
+      this.noiseBurst(ctx, { buffer: this.pinkBuffer, start: now, dur: 0.16, type: 'lowpass', freqStart: 3600 * jitter, freqEnd: 400, gainVal: 0.66 * v, rev: 0.38 });
+      this.tone(ctx, { start: now, dur: 0.09, type: 'sawtooth', fStart: 185 * jitter, fEnd: 48, gainVal: 0.28 * v });
+      this.noiseBurst(ctx, { start: now + 0.035, dur: 0.024, type: 'bandpass', freqStart: 4200, freqEnd: 2800, q: 3.2, gainVal: 0.11 * v });
+      return;
+    }
+
+    if (weapon === 'p90') {
+      // Crisp high-RPM 5.7mm bullpup zip + snappy upper-mid pop
+      this.noiseBurst(ctx, { start: now, dur: 0.012, type: 'highpass', freqStart: 2900, freqEnd: 1800, gainVal: 0.56 * v, rev: 0.22 });
+      this.noiseBurst(ctx, { buffer: this.pinkBuffer, start: now, dur: 0.11, type: 'bandpass', freqStart: 2300 * jitter, freqEnd: 580, q: 0.85, gainVal: 0.58 * v, rev: 0.26 });
+      this.tone(ctx, { start: now, dur: 0.06, type: 'sawtooth', fStart: 215 * jitter, fEnd: 58, gainVal: 0.24 * v });
+      this.noiseBurst(ctx, { start: now + 0.022, dur: 0.018, type: 'bandpass', freqStart: 4800, freqEnd: 3200, q: 3.5, gainVal: 0.09 * v });
+      return;
+    }
+
+    if (weapon === 'v9s') {
+      // Clean stealthy suppressed pistol *phut-tick* + tiny slide click
+      this.noiseBurst(ctx, { buffer: this.pinkBuffer, start: now, dur: 0.075, type: 'bandpass', freqStart: 1650 * jitter, freqEnd: 540, q: 1.35, gainVal: 0.34 * v, rev: 0.08 });
+      this.tone(ctx, { start: now, dur: 0.048, type: 'triangle', fStart: 295 * jitter, fEnd: 88, gainVal: 0.18 * v });
+      this.noiseBurst(ctx, { start: now + 0.018, dur: 0.022, type: 'bandpass', freqStart: 3800 * jitter, freqEnd: 2400, q: 3.8, gainVal: 0.1 * v });
+      return;
+    }
+
+    if (weapon === 'm11') {
+      // Ultra-fast suppressed pneumatic *thwip* + crisp bolt buzz
+      this.noiseBurst(ctx, { buffer: this.pinkBuffer, start: now, dur: 0.068, type: 'bandpass', freqStart: 1380 * jitter, freqEnd: 460, q: 1.2, gainVal: 0.36 * v, rev: 0.08 });
+      this.tone(ctx, { start: now, dur: 0.042, type: 'triangle', fStart: 248 * jitter, fEnd: 70, gainVal: 0.2 * v });
+      this.noiseBurst(ctx, { start: now + 0.016, dur: 0.02, type: 'bandpass', freqStart: 3400 * jitter, freqEnd: 2200, q: 3.4, gainVal: 0.095 * v });
+      return;
+    }
+
+    if (weapon === 'deagle') {
+      // Huge .50 AE hand-cannon crack + big booming low end + slide ring
+      this.noiseBurst(ctx, { start: now, dur: 0.022, type: 'highpass', freqStart: 2200, freqEnd: 1300, gainVal: 0.82 * v, rev: 0.45 });
+      this.noiseBurst(ctx, { buffer: this.pinkBuffer, start: now, dur: 0.3, type: 'lowpass', freqStart: 3800 * jitter, freqEnd: 260, gainVal: 0.8 * v, rev: 0.52 });
+      this.tone(ctx, { start: now, dur: 0.2, type: 'triangle', fStart: 220 * jitter, fEnd: 38, gainVal: 0.46 * v });
+      this.tone(ctx, { start: now + 0.03, dur: 0.06, type: 'sine', fStart: 1180 * jitter, fEnd: 720, gainVal: 0.06 * v });
+      return;
+    }
+
+    // AK-47: iconic thick 7.62×39 bark + woody mid-punch + bolt slap
+    this.noiseBurst(ctx, { start: now, dur: 0.018, type: 'highpass', freqStart: 2200, freqEnd: 1400, gainVal: 0.72 * v, rev: 0.36 });
+    this.noiseBurst(ctx, { buffer: this.pinkBuffer, start: now, dur: 0.2, type: 'lowpass', freqStart: 2900 * jitter, freqEnd: 340, gainVal: 0.76 * v, rev: 0.44 });
+    this.noiseBurst(ctx, { start: now, dur: 0.11, type: 'bandpass', freqStart: 880 * jitter, freqEnd: 420, q: 0.9, gainVal: 0.36 * v });
+    this.tone(ctx, { start: now, dur: 0.11, type: 'square', fStart: 168 * jitter, fEnd: 46, gainVal: 0.28 * v });
+    this.noiseBurst(ctx, { start: now + 0.042, dur: 0.026, type: 'bandpass', freqStart: 3200, freqEnd: 2000, q: 3.0, gainVal: 0.12 * v });
   }
 
   playHit(headshot = false) {
@@ -317,46 +327,43 @@ class SoundEngine {
     const ctx = this.ensure();
     if (!ctx) return;
     const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
     if (headshot) {
-      // Classic metallic HS *dink*
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(1900, now);
-      osc.frequency.exponentialRampToValueAtTime(980, now + 0.14);
-      gain.gain.setValueAtTime(0.28, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
-      osc.connect(gain).connect(this.bus('sfx'));
-      osc.start(now);
-      osc.stop(now + 0.19);
+      // Iconic CS helmet *dink* with metallic dual-harmonic ping + punch
+      this.tone(ctx, { start: now, dur: 0.16, type: 'triangle', fStart: 2150, fEnd: 1120, gainVal: 0.28 });
+      this.tone(ctx, { start: now, dur: 0.11, type: 'sine', fStart: 3680, fEnd: 2800, gainVal: 0.12 });
+      this.noiseBurst(ctx, { start: now, dur: 0.032, type: 'bandpass', freqStart: 3200, freqEnd: 1800, q: 2.2, gainVal: 0.2 });
     } else {
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(880, now);
-      osc.frequency.exponentialRampToValueAtTime(520, now + 0.05);
-      gain.gain.setValueAtTime(0.14, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
-      osc.connect(gain).connect(this.bus('sfx'));
-      osc.start(now);
-      osc.stop(now + 0.07);
+      // Crisp tactical body hit thwack
+      this.tone(ctx, { start: now, dur: 0.055, type: 'sine', fStart: 920, fEnd: 420, gainVal: 0.16 });
+      this.noiseBurst(ctx, { start: now, dur: 0.025, type: 'bandpass', freqStart: 1400, freqEnd: 650, q: 1.4, gainVal: 0.12 });
     }
   }
 
-  playStep() {
+  playStep(volume = 1.0, surface = 'stone') {
     if (this.muted) return;
     const ctx = this.ensure();
     if (!ctx) return;
     const now = ctx.currentTime;
-    const src = ctx.createBufferSource();
-    src.buffer = this.noiseBuffer;
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(340 + Math.random() * 140, now);
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.05, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
-    src.connect(filter).connect(gain).connect(this.bus('env'));
-    src.start(now);
-    src.stop(now + 0.07);
+    this.stepAlt = 1 - this.stepAlt;
+    const altPitch = this.stepAlt === 0 ? 1.0 : 0.91;
+    const rnd = 0.93 + Math.random() * 0.14;
+    const v = 0.72 * volume;
+
+    if (surface === 'sand') {
+      // Soft grainy desert sand crunch
+      this.tone(ctx, { start: now, dur: 0.055, type: 'sine', fStart: 115 * altPitch * rnd, fEnd: 48, gainVal: 0.075 * v, bus: 'env' });
+      this.noiseBurst(ctx, { buffer: this.pinkBuffer, start: now, dur: 0.09, type: 'bandpass', freqStart: 1200 * rnd, freqEnd: 680, q: 0.85, gainVal: 0.09 * v, attack: 0.008, bus: 'env' });
+    } else if (surface === 'wood') {
+      // Hollow wooden plank tap
+      this.tone(ctx, { start: now, dur: 0.06, type: 'triangle', fStart: 195 * altPitch * rnd, fEnd: 82, gainVal: 0.1 * v, bus: 'env' });
+      this.noiseBurst(ctx, { start: now, dur: 0.042, type: 'bandpass', freqStart: 980 * rnd, freqEnd: 480, q: 2.0, gainVal: 0.07 * v, bus: 'env' });
+    } else {
+      // Grounded tactical boot on sandstone/concrete: heel thud + toe grit scrape!
+      this.tone(ctx, { start: now, dur: 0.058, type: 'sine', fStart: 138 * altPitch * rnd, fEnd: 46, gainVal: 0.11 * v, bus: 'env' });
+      this.noiseBurst(ctx, { buffer: this.pinkBuffer, start: now, dur: 0.048, type: 'lowpass', freqStart: 620 * rnd, freqEnd: 220, gainVal: 0.11 * v, attack: 0.003, bus: 'env', rev: 0.06 });
+      // Subtle sandy sole scuff right as toe rolls off
+      this.noiseBurst(ctx, { buffer: this.pinkBuffer, start: now + 0.028, dur: 0.055, type: 'bandpass', freqStart: 1650 * altPitch * rnd, freqEnd: 850, q: 1.15, gainVal: 0.055 * v, attack: 0.006, bus: 'env' });
+    }
   }
 
   playDownload() {
@@ -364,17 +371,8 @@ class SoundEngine {
     const ctx = this.ensure();
     if (!ctx) return;
     const now = ctx.currentTime;
-    // Sketchy Windows 98 download chime
     [660, 880, 1180].forEach((freq, i) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'square';
-      osc.frequency.setValueAtTime(freq, now + i * 0.065);
-      gain.gain.setValueAtTime(0.07, now + i * 0.065);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.065 + 0.09);
-      osc.connect(gain).connect(this.bus('ui'));
-      osc.start(now + i * 0.065);
-      osc.stop(now + i * 0.065 + 0.1);
+      this.tone(ctx, { start: now + i * 0.065, dur: 0.095, type: 'square', fStart: freq, fEnd: freq * 1.02, gainVal: 0.055, bus: 'ui' });
     });
   }
 
@@ -383,16 +381,7 @@ class SoundEngine {
     const ctx = this.ensure();
     if (!ctx) return;
     const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(on ? 520 : 380, now);
-    osc.frequency.exponentialRampToValueAtTime(on ? 860 : 220, now + 0.07);
-    gain.gain.setValueAtTime(0.08, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
-    osc.connect(gain).connect(this.bus('ui'));
-    osc.start(now);
-    osc.stop(now + 0.09);
+    this.tone(ctx, { start: now, dur: 0.075, type: 'triangle', fStart: on ? 520 : 390, fEnd: on ? 880 : 210, gainVal: 0.08, bus: 'ui' });
   }
 
   playTrialAlarm() {
@@ -400,17 +389,8 @@ class SoundEngine {
     const ctx = this.ensure();
     if (!ctx) return;
     const now = ctx.currentTime;
-    // Dramatic server admin alert
     [520, 740, 520].forEach((freq, i) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(freq, now + i * 0.14);
-      gain.gain.setValueAtTime(0.11, now + i * 0.14);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.14 + 0.16);
-      osc.connect(gain).connect(this.bus('ui'));
-      osc.start(now + i * 0.14);
-      osc.stop(now + i * 0.14 + 0.17);
+      this.tone(ctx, { start: now + i * 0.14, dur: 0.16, type: 'sawtooth', fStart: freq, fEnd: freq * 0.96, gainVal: 0.095, bus: 'ui' });
     });
   }
 
@@ -419,30 +399,10 @@ class SoundEngine {
     const ctx = this.ensure();
     if (!ctx) return;
     const now = ctx.currentTime;
-    // Thunderous gavel slam
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(160, now);
-    osc.frequency.exponentialRampToValueAtTime(28, now + 0.5);
-    gain.gain.setValueAtTime(0.55, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.65);
-    osc.connect(gain).connect(this.bus('ui'));
-    osc.start(now);
-    osc.stop(now + 0.66);
-
-    const src = ctx.createBufferSource();
-    src.buffer = this.noiseBuffer;
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(1200, now);
-    filter.frequency.exponentialRampToValueAtTime(120, now + 0.45);
-    const nGain = ctx.createGain();
-    nGain.gain.setValueAtTime(0.5, now);
-    nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.5);
-    src.connect(filter).connect(nGain).connect(this.bus('ui'));
-    src.start(now);
-    src.stop(now + 0.52);
+    // Thunderous echoing gavel slam
+    this.tone(ctx, { start: now, dur: 0.56, type: 'sawtooth', fStart: 165, fEnd: 26, gainVal: 0.52, bus: 'ui' });
+    this.tone(ctx, { start: now, dur: 0.62, type: 'sine', fStart: 88, fEnd: 22, gainVal: 0.45, bus: 'ui' });
+    this.noiseBurst(ctx, { buffer: this.pinkBuffer, start: now, dur: 0.48, type: 'lowpass', freqStart: 1500, freqEnd: 110, gainVal: 0.52, bus: 'ui', rev: 0.55 });
   }
 
   playInnocent() {
@@ -451,15 +411,7 @@ class SoundEngine {
     if (!ctx) return;
     const now = ctx.currentTime;
     [440, 554, 659].forEach((freq, i) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(freq, now + i * 0.09);
-      gain.gain.setValueAtTime(0.12, now + i * 0.09);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.09 + 0.28);
-      osc.connect(gain).connect(this.bus('ui'));
-      osc.start(now + i * 0.09);
-      osc.stop(now + i * 0.09 + 0.3);
+      this.tone(ctx, { start: now + i * 0.09, dur: 0.3, type: 'triangle', fStart: freq, fEnd: freq, gainVal: 0.11, bus: 'ui' });
     });
   }
 
@@ -468,16 +420,10 @@ class SoundEngine {
     const ctx = this.ensure();
     if (!ctx) return;
     const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(740, now);
-    osc.frequency.setValueAtTime(980, now + 0.05);
-    gain.gain.setValueAtTime(0.12, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
-    osc.connect(gain).connect(this.bus('ui'));
-    osc.start(now);
-    osc.stop(now + 0.18);
+    // Punchy satisfying kill-confirm double chime + light bass thump
+    this.tone(ctx, { start: now, dur: 0.08, type: 'sine', fStart: 190, fEnd: 78, gainVal: 0.16, bus: 'ui' });
+    this.tone(ctx, { start: now, dur: 0.09, type: 'triangle', fStart: 784, fEnd: 800, gainVal: 0.12, bus: 'ui' });
+    this.tone(ctx, { start: now + 0.055, dur: 0.16, type: 'triangle', fStart: 1175, fEnd: 1200, gainVal: 0.14, bus: 'ui' });
   }
 
   playBombBeep(urgent = false) {
@@ -485,15 +431,8 @@ class SoundEngine {
     const ctx = this.ensure();
     if (!ctx) return;
     const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'square';
-    osc.frequency.setValueAtTime(urgent ? 3100 : 2450, now);
-    gain.gain.setValueAtTime(urgent ? 0.085 : 0.06, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
-    osc.connect(gain).connect(this.bus('env'));
-    osc.start(now);
-    osc.stop(now + 0.09);
+    this.tone(ctx, { start: now, dur: 0.075, type: 'square', fStart: urgent ? 3200 : 2550, fEnd: urgent ? 3160 : 2520, gainVal: urgent ? 0.075 : 0.052, bus: 'env' });
+    this.tone(ctx, { start: now, dur: 0.065, type: 'sine', fStart: urgent ? 1600 : 1275, fEnd: urgent ? 1590 : 1265, gainVal: urgent ? 0.04 : 0.025, bus: 'env' });
   }
 
   playPlantKey() {
@@ -501,15 +440,9 @@ class SoundEngine {
     const ctx = this.ensure();
     if (!ctx) return;
     const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(1200 + Math.random() * 600, now);
-    gain.gain.setValueAtTime(0.055, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
-    osc.connect(gain).connect(this.bus('env'));
-    osc.start(now);
-    osc.stop(now + 0.05);
+    const base = 1150 + Math.random() * 680;
+    this.tone(ctx, { start: now, dur: 0.04, type: 'triangle', fStart: base, fEnd: base * 1.03, gainVal: 0.055, bus: 'env' });
+    this.noiseBurst(ctx, { start: now, dur: 0.015, type: 'bandpass', freqStart: 3500, freqEnd: 2400, q: 3.0, gainVal: 0.04, bus: 'env' });
   }
 
   playDefuseTick() {
@@ -517,16 +450,8 @@ class SoundEngine {
     const ctx = this.ensure();
     if (!ctx) return;
     const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(920, now);
-    osc.frequency.exponentialRampToValueAtTime(1480, now + 0.06);
-    gain.gain.setValueAtTime(0.07, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
-    osc.connect(gain).connect(this.bus('env'));
-    osc.start(now);
-    osc.stop(now + 0.09);
+    this.tone(ctx, { start: now, dur: 0.065, type: 'sine', fStart: 960, fEnd: 1540, gainVal: 0.065, bus: 'env' });
+    this.noiseBurst(ctx, { start: now, dur: 0.022, type: 'bandpass', freqStart: 2800, freqEnd: 1800, q: 2.8, gainVal: 0.05, bus: 'env' });
   }
 
   playExplosion() {
@@ -534,31 +459,19 @@ class SoundEngine {
     const ctx = this.ensure();
     if (!ctx) return;
     const now = ctx.currentTime;
-    // Deep sub boom
-    const osc = ctx.createOscillator();
-    const oGain = ctx.createGain();
-    osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(120, now);
-    osc.frequency.exponentialRampToValueAtTime(22, now + 0.9);
-    oGain.gain.setValueAtTime(0.65, now);
-    oGain.gain.exponentialRampToValueAtTime(0.001, now + 1.0);
-    osc.connect(oGain).connect(this.bus('env'));
-    osc.start(now);
-    osc.stop(now + 1.05);
-
-    // Filtered blast noise
-    const src = ctx.createBufferSource();
-    src.buffer = this.noiseBuffer;
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(1600, now);
-    filter.frequency.exponentialRampToValueAtTime(90, now + 0.95);
-    const nGain = ctx.createGain();
-    nGain.gain.setValueAtTime(0.7, now);
-    nGain.gain.exponentialRampToValueAtTime(0.001, now + 1.0);
-    src.connect(filter).connect(nGain).connect(this.bus('env'));
-    src.start(now);
-    src.stop(now + 1.02);
+    // Huge layered shockwave boom + roaring pink noise + debris crackle + reverb tail
+    this.tone(ctx, { start: now, dur: 0.95, type: 'sawtooth', fStart: 128, fEnd: 20, gainVal: 0.58, bus: 'env' });
+    this.tone(ctx, { start: now, dur: 1.05, type: 'sine', fStart: 72, fEnd: 18, gainVal: 0.62, bus: 'env' });
+    this.noiseBurst(ctx, { start: now, dur: 0.045, type: 'highpass', freqStart: 1200, freqEnd: 600, gainVal: 0.72, bus: 'env', rev: 0.65 });
+    this.noiseBurst(ctx, { buffer: this.pinkBuffer, start: now, dur: 1.08, type: 'lowpass', freqStart: 2200, freqEnd: 85, gainVal: 0.88, bus: 'env', rev: 0.72 });
+    // Subtle flying dust/debris ticks
+    for (let i = 0; i < 4; i++) {
+      this.noiseBurst(ctx, {
+        start: now + 0.14 + i * 0.09 + Math.random() * 0.06,
+        dur: 0.035, type: 'bandpass', freqStart: 1800 + Math.random() * 1400, freqEnd: 650,
+        q: 1.6, gainVal: 0.14, bus: 'env'
+      });
+    }
   }
 
   playRoundEnd(ctWon = true) {
@@ -566,17 +479,10 @@ class SoundEngine {
     const ctx = this.ensure();
     if (!ctx) return;
     const now = ctx.currentTime;
-    const notes = ctWon ? [523, 659, 784] : [392, 349, 311];
+    const notes = ctWon ? [523, 659, 784, 1046] : [392, 349, 311, 261];
     notes.forEach((freq, i) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(freq, now + i * 0.11);
-      gain.gain.setValueAtTime(0.11, now + i * 0.11);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.11 + 0.28);
-      osc.connect(gain).connect(this.bus('ui'));
-      osc.start(now + i * 0.11);
-      osc.stop(now + i * 0.11 + 0.3);
+      this.tone(ctx, { start: now + i * 0.105, dur: i === 3 ? 0.45 : 0.24, type: 'triangle', fStart: freq, fEnd: freq, gainVal: 0.11, bus: 'ui' });
+      this.tone(ctx, { start: now + i * 0.105, dur: i === 3 ? 0.4 : 0.22, type: 'sine', fStart: freq * 0.5, fEnd: freq * 0.5, gainVal: 0.065, bus: 'ui' });
     });
   }
 
@@ -585,16 +491,10 @@ class SoundEngine {
     const ctx = this.ensure();
     if (!ctx) return;
     const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(420, now);
-    osc.frequency.exponentialRampToValueAtTime(160, now + 0.08);
-    gain.gain.setValueAtTime(0.14, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
-    osc.connect(gain).connect(this.bus('sfx'));
-    osc.start(now);
-    osc.stop(now + 0.1);
+    // Metallic latch click + sliding magazine drop
+    this.noiseBurst(ctx, { start: now, dur: 0.03, type: 'bandpass', freqStart: 2800, freqEnd: 1600, q: 3.2, gainVal: 0.16 });
+    this.tone(ctx, { start: now + 0.015, dur: 0.07, type: 'triangle', fStart: 460, fEnd: 150, gainVal: 0.13 });
+    this.noiseBurst(ctx, { start: now + 0.025, dur: 0.07, type: 'bandpass', freqStart: 1200, freqEnd: 650, q: 1.5, gainVal: 0.1 });
   }
 
   playMagIn() {
@@ -602,16 +502,10 @@ class SoundEngine {
     const ctx = this.ensure();
     if (!ctx) return;
     const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'square';
-    osc.frequency.setValueAtTime(220, now);
-    osc.frequency.exponentialRampToValueAtTime(640, now + 0.06);
-    gain.gain.setValueAtTime(0.11, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
-    osc.connect(gain).connect(this.bus('sfx'));
-    osc.start(now);
-    osc.stop(now + 0.09);
+    // Slide in + firm crisp magwell lock *clack*
+    this.noiseBurst(ctx, { start: now, dur: 0.055, type: 'bandpass', freqStart: 1100, freqEnd: 1900, q: 1.6, gainVal: 0.11 });
+    this.tone(ctx, { start: now + 0.04, dur: 0.055, type: 'triangle', fStart: 240, fEnd: 680, gainVal: 0.14 });
+    this.noiseBurst(ctx, { start: now + 0.042, dur: 0.028, type: 'bandpass', freqStart: 3200, freqEnd: 2200, q: 3.4, gainVal: 0.18 });
   }
 
   playBoltRack() {
@@ -619,21 +513,11 @@ class SoundEngine {
     const ctx = this.ensure();
     if (!ctx) return;
     const now = ctx.currentTime;
-    // Metallic pull back + snap forward
-    [0, 0.09].forEach((delay, idx) => {
-      const src = ctx.createBufferSource();
-      src.buffer = this.noiseBuffer;
-      const filter = ctx.createBiquadFilter();
-      filter.type = 'bandpass';
-      filter.frequency.setValueAtTime(idx === 0 ? 2200 : 3000, now + delay);
-      filter.Q.setValueAtTime(3.0, now + delay);
-      const gain = ctx.createGain();
-      gain.gain.setValueAtTime(idx === 0 ? 0.13 : 0.18, now + delay);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + delay + 0.075);
-      src.connect(filter).connect(gain).connect(this.bus('sfx'));
-      src.start(now + delay);
-      src.stop(now + delay + 0.08);
-    });
+    // Crisp metallic two-beat *chik-clak* charging handle pull & snap
+    this.noiseBurst(ctx, { start: now, dur: 0.068, type: 'bandpass', freqStart: 2200, freqEnd: 3100, q: 3.0, gainVal: 0.16 });
+    this.tone(ctx, { start: now, dur: 0.045, type: 'square', fStart: 540, fEnd: 780, gainVal: 0.045 });
+    this.noiseBurst(ctx, { start: now + 0.095, dur: 0.062, type: 'bandpass', freqStart: 3600, freqEnd: 2200, q: 3.4, gainVal: 0.22 });
+    this.tone(ctx, { start: now + 0.095, dur: 0.042, type: 'triangle', fStart: 880, fEnd: 320, gainVal: 0.09 });
   }
 
   playPinPull() {
@@ -641,16 +525,8 @@ class SoundEngine {
     const ctx = this.ensure();
     if (!ctx) return;
     const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(1400, now);
-    osc.frequency.exponentialRampToValueAtTime(2400, now + 0.06);
-    gain.gain.setValueAtTime(0.11, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
-    osc.connect(gain).connect(this.bus('sfx'));
-    osc.start(now);
-    osc.stop(now + 0.09);
+    this.noiseBurst(ctx, { start: now, dur: 0.045, type: 'bandpass', freqStart: 3600, freqEnd: 2400, q: 3.5, gainVal: 0.14 });
+    this.tone(ctx, { start: now + 0.03, dur: 0.06, type: 'triangle', fStart: 1550, fEnd: 2650, gainVal: 0.11 });
   }
 
   playGrenadeBounce() {
@@ -658,16 +534,9 @@ class SoundEngine {
     const ctx = this.ensure();
     if (!ctx) return;
     const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(520 + Math.random() * 140, now);
-    osc.frequency.exponentialRampToValueAtTime(190, now + 0.055);
-    gain.gain.setValueAtTime(0.1, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
-    osc.connect(gain).connect(this.bus('env'));
-    osc.start(now);
-    osc.stop(now + 0.07);
+    const r = 0.92 + Math.random() * 0.2;
+    this.tone(ctx, { start: now, dur: 0.06, type: 'sine', fStart: 560 * r, fEnd: 210, gainVal: 0.11, bus: 'env' });
+    this.tone(ctx, { start: now, dur: 0.05, type: 'triangle', fStart: 1850 * r, fEnd: 1100, gainVal: 0.045, bus: 'env' });
   }
 
   playFlashbang(intensity = 1.0) {
@@ -675,31 +544,16 @@ class SoundEngine {
     const ctx = this.ensure();
     if (!ctx) return;
     const now = ctx.currentTime;
-    // Sharp percussive pop
-    const src = ctx.createBufferSource();
-    src.buffer = this.noiseBuffer;
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'highpass';
-    filter.frequency.setValueAtTime(900, now);
-    const nGain = ctx.createGain();
-    nGain.gain.setValueAtTime(0.62 * Math.max(0.25, intensity), now);
-    nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
-    src.connect(filter).connect(nGain).connect(this.bus('sfx'));
-    src.start(now);
-    src.stop(now + 0.28);
+    const k = Math.max(0.25, intensity);
+    // Sharp concussive crack + low pressure thump
+    this.noiseBurst(ctx, { start: now, dur: 0.26, type: 'highpass', freqStart: 950, freqEnd: 420, gainVal: 0.68 * k, rev: 0.5 });
+    this.tone(ctx, { start: now, dur: 0.18, type: 'sine', fStart: 150, fEnd: 42, gainVal: 0.32 * k });
 
-    // Classic CS ear-ring tone (scales with how directly you stared at it!)
+    // Classic CS dual-tone ear-ring (scales smoothly with look angle)
     if (intensity > 0.2) {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(3400, now);
-      const dur = 1.2 + intensity * 1.8;
-      gain.gain.setValueAtTime(0.09 * intensity, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
-      osc.connect(gain).connect(this.bus('sfx'));
-      osc.start(now);
-      osc.stop(now + dur + 0.05);
+      const dur = 1.2 + intensity * 1.9;
+      this.tone(ctx, { start: now, dur, type: 'sine', fStart: 3420, fEnd: 3360, gainVal: 0.08 * intensity });
+      this.tone(ctx, { start: now, dur: dur * 0.75, type: 'sine', fStart: 4860, fEnd: 4800, gainVal: 0.028 * intensity });
     }
   }
 
@@ -708,20 +562,8 @@ class SoundEngine {
     const ctx = this.ensure();
     if (!ctx) return;
     const now = ctx.currentTime;
-    // Pressurized hiss burst matching M18 smoke canister ignition
-    const src = ctx.createBufferSource();
-    src.buffer = this.noiseBuffer;
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(1600, now);
-    filter.frequency.exponentialRampToValueAtTime(650, now + 0.9);
-    filter.Q.setValueAtTime(0.8, now);
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.24, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.95);
-    src.connect(filter).connect(gain).connect(this.bus('env'));
-    src.start(now);
-    src.stop(now + 0.98);
+    this.tone(ctx, { start: now, dur: 0.05, type: 'triangle', fStart: 1300, fEnd: 480, gainVal: 0.12, bus: 'env' });
+    this.noiseBurst(ctx, { buffer: this.pinkBuffer, start: now + 0.02, dur: 1.0, type: 'bandpass', freqStart: 1850, freqEnd: 580, q: 0.75, gainVal: 0.32, attack: 0.03, bus: 'env', rev: 0.2 });
   }
 
   playPyroIgnite() {
@@ -729,31 +571,13 @@ class SoundEngine {
     const ctx = this.ensure();
     if (!ctx) return;
     const now = ctx.currentTime;
-    // Quick glass shatter pop
-    const crack = ctx.createOscillator();
-    const cGain = ctx.createGain();
-    crack.type = 'triangle';
-    crack.frequency.setValueAtTime(2200, now);
-    crack.frequency.exponentialRampToValueAtTime(620, now + 0.08);
-    cGain.gain.setValueAtTime(0.18, now);
-    cGain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
-    crack.connect(cGain).connect(this.bus('sfx'));
-    crack.start(now);
-    crack.stop(now + 0.1);
-
-    // Warm whoosh ignition roar
-    const src = ctx.createBufferSource();
-    src.buffer = this.noiseBuffer;
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(2400, now);
-    filter.frequency.exponentialRampToValueAtTime(320, now + 0.72);
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.45, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.78);
-    src.connect(filter).connect(gain).connect(this.bus('env'));
-    src.start(now);
-    src.stop(now + 0.8);
+    // Multi-shard glass shatter pings
+    [2400, 3150, 1980, 3780].forEach((f, i) => {
+      this.tone(ctx, { start: now + i * 0.012, dur: 0.065, type: 'triangle', fStart: f, fEnd: f * 0.48, gainVal: 0.095 });
+    });
+    // Warm roaring fuel ignition *fwoosh*
+    this.noiseBurst(ctx, { buffer: this.pinkBuffer, start: now + 0.015, dur: 0.85, type: 'lowpass', freqStart: 2800, freqEnd: 290, gainVal: 0.56, attack: 0.025, bus: 'env', rev: 0.32 });
+    this.tone(ctx, { start: now + 0.015, dur: 0.28, type: 'sine', fStart: 120, fEnd: 38, gainVal: 0.26, bus: 'env' });
   }
 }
 
