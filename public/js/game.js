@@ -88,7 +88,7 @@ scene.add(createSkyDome(THREE));
 const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 220);
 scene.add(camera);
 
-// Lighting (warm CS2 Dust 2 sunlight + cool azure sky bounce)
+// Lighting (warm sunlit Mediterranean sunlight + cool azure sky bounce)
 const hemi = new THREE.HemisphereLight(0xcde6ff, 0x9b7c4e, 0.85);
 scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xfff1cc, 1.85);
@@ -178,7 +178,7 @@ function spawnTracer(from, to, color = 0xffdd66) {
 const net = new NetClient();
 let inGame = false;
 let mode = 'solo'; // 'solo' | 'multi'
-let roomId = 'DE_DUST2_04';
+let roomId = 'OVERPASS_04';
 let pointerLocked = false;
 let browserOpen = false;
 let cheatMenuOpen = false;
@@ -2678,7 +2678,7 @@ const SETTING_IDS = [
 
 function readSettingsFromUI() {
   return {
-    mapId: $('set-mapId').value === 'dust2' ? 'dust2' : 'overpass',
+    mapId: 'overpass',
     teamSize: parseInt($('set-teamSize').value, 10) || 4,
     botBackfill: $('set-botBackfill').value === '1',
     botCheaters: parseInt($('set-botCheaters').value, 10) || 0,
@@ -2800,7 +2800,7 @@ async function fetchActiveRooms() {
         <div>
           <strong style="color:#ffba26;">${escapeHtml(r.id)}</strong>
           <div class="room-row-meta">
-            ${r.mapId === 'dust2' ? 'de_dust2' : 'Dust Overpass'} • Host: ${escapeHtml(r.hostName)} • ${r.teamSize}v${r.teamSize} • ${r.hacksEnabled ? 'HACKS ON' : 'LEGIT ONLY'} • ${r.roundsToWin > 0 ? 'FT' + r.roundsToWin : 'ENDLESS'} • ${r.started ? 'IN MATCH' : 'WAITING'}
+            Dust Overpass • Host: ${escapeHtml(r.hostName)} • ${r.teamSize}v${r.teamSize} • ${r.hacksEnabled ? 'HACKS ON' : 'LEGIT ONLY'} • ${r.roundsToWin > 0 ? 'FT' + r.roundsToWin : 'ENDLESS'} • ${r.started ? 'IN MATCH' : 'WAITING'}
           </div>
         </div>
         <div style="display:flex;align-items:center;gap:8px;">
@@ -2820,7 +2820,7 @@ async function fetchActiveRooms() {
 
 async function joinLobbyRoom(code, asCreate = false) {
   player.name = $('inp-name').value.trim() || 'DefinitelyLegit';
-  roomId = (String(code || 'DE_DUST2_04').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 16)) || 'DE_DUST2_04';
+  roomId = (String(code || 'OVERPASS_04').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 16)) || 'OVERPASS_04';
   $('join-error').classList.add('hidden');
   try {
     const welcome = await net.connect(roomId, player.name, player.team, asCreate ? readSettingsFromUI() : null);
@@ -3030,7 +3030,7 @@ $('btn-play').onclick = () => {
   mode = 'solo';
   player.name = $('inp-name').value.trim() || 'DefinitelyLegit';
   player.team = $('inp-team').value === 'T' ? 'T' : 'CT';
-  roomId = 'SOLO_DUST2';
+  roomId = 'SOLO_OVERPASS';
   lobbySettings = { ...DEFAULT_LOBBY_SETTINGS };
   launchMatch(lobbySettings, []);
 };

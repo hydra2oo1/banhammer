@@ -23,20 +23,36 @@ const DECK_H = 0.55;
 //  'N'  = Stairs going UP toward North (-Z)
 //  'S'  = Stairs going UP toward South (+Z)
 export const GRID = [
-  //0   1   2   3   4   5   6   7   8   9  10  11  12   (col)
-  ['L','L','L','L','E','U','U','U','U','U','U','.','.'], // row 0  (top edge: A/CT -> CT stairs E -> Upper North)
-  ['L','A','.','C','E','U','.','.','U','U','U','U','.'], // row 1  (A | pillar | CT | stairs E | Upper North | pillar | B top)
-  ['L','L','L','L','L','U','.','.','U','B','B','U','.'], // row 2  (Lower A/CT hallway | Upper North -> B site)
-  ['S','S','.','.','L','.','.','.','U','U','U','N','.'], // row 3  (A ramp down N / UP S | Lower Mid | Upper NE | stairs N to B)
-  ['U','U','.','.','L','.','.','U','U','.','.','L','.'], // row 4  (Upper West | void | Lower Mid | void | Upper Mid bend | Lower flank)
-  ['U','U','.','.','L','.','U','U','.','.','.','L','.'], // row 5  (Upper West | void | Lower Mid | Upper Mid | Lower East)
-  ['U','U','.','.','L','.','U','.','.','.','.','L','.'], // row 6  (Upper West | void | Lower Mid | Upper Mid | Lower East)
-  ['U','U','.','.','L','.','U','.','.','L','L','L','.'], // row 7  (Upper West | void | Lower Mid | Upper Mid | Lower SE elbow)
-  ['U','U','U','U','O','U','U','.','.','L','.','.','.'], // row 8  (*** ORANGE ARROW OVERPASS BRIDGE 'O' crossing Lower Mid! ***)
-  ['U','U','.','.','L','L','.','.','.','L','.','.','.'], // row 9  (Upper West | Lower Mid + Lower Right exit)
-  ['U','U','.','.','L','L','L','L','L','L','.','.','.'], // row 10 (Upper West | Lower T->East flank corridor)
-  ['U','U','W','L','L','.','.','.','.','.','.','.','.'], // row 11 (SW corner | stairs W up from T | Lower T exit)
-  ['.','.','.','L','L','T','T','.','.','.','.','.','.'], // row 12 (T Spawn bottom-center/right)
+  ['L','L','L','L','E','U','U','U','U','U','U','.','.'], // R0
+  ['L','A','.','C','E','U','U','U','U','U','U','U','.'], // R1
+  ['L','L','L','L','L','U','.','.','U','B','B','U','.'], // R2
+  ['S','S','.','.','L','.','.','.','U','U','U','N','.'], // R3
+  ['U','U','.','.','L','.','.','U','U','.','.','L','.'], // R4
+  ['U','U','.','.','L','.','U','U','.','.','.','L','.'], // R5
+  ['U','U','.','.','L','.','U','.','.','.','.','L','.'], // R6
+  ['U','U','.','.','L','.','U','.','.','L','L','L','.'], // R7
+  ['U','U','U','O','O','O','U','.','.','L','.','.','.'], // R8
+  ['U','U','.','L','L','L','.','.','.','L','.','.','.'], // R9
+  ['U','U','.','L','L','L','.','L','L','L','.','.','.'], // R10
+  ['U','U','W','L','L','L','L','L','L','L','.','.','.'], // R11
+  ['U','U','W','L','L','T','T','L','L','.','.','.','.'], // R12
+];
+
+export const PROPS = [
+  { kind: 'crate',  r: 1, c: 1,  ox: -1.8, oz:  1.8, level: 'lower' },
+  { kind: 'crate',  r: 2, c: 10, ox:  1.6, oz: -1.6, level: 'upper' },
+  { kind: 'tall',   r: 5, c: 4,  ox: -1.8, oz:  0.0, level: 'lower' },
+  { kind: 'tall',   r: 9, c: 1,  ox:  1.8, oz: -1.8, level: 'upper' },
+  { kind: 'crate',  r: 9, c: 1,  ox:  0.0, oz: -1.8, level: 'upper' },
+  { kind: 'crate',  r: 9, c: 1,  ox: -1.8, oz: -1.8, level: 'upper' },
+  { kind: 'tall',   r: 2, c: 8,  ox: -1.8, oz: -1.8, level: 'upper' },
+  { kind: 'crate',  r: 2, c: 8,  ox:  1.8, oz: -1.8, level: 'upper' },
+  { kind: 'crate',  r: 1, c: 8,  ox:  1.8, oz:  1.8, level: 'upper' },
+  { kind: 'crate',  r: 2, c: 1,  ox:  1.8, oz:  1.8, level: 'lower' },
+  { kind: 'door_h', r: 5, c: 11, ox:  0.0, oz:  0.0, level: 'lower' },
+  { kind: 'door_h', r: 7, c: 4,  ox:  0.0, oz:  0.0, level: 'lower' },
+  { kind: 'door_h', r: 3, c: 4,  ox:  0.0, oz:  0.0, level: 'lower' },
+  { kind: 'crate',  r: 4, c: 4,  ox:  1.8, oz:  0.0, level: 'lower' }
 ];
 
 function cellCenter(col, row) {
@@ -135,13 +151,33 @@ function buildFromGrid() {
     );
   }
 
-  // Add subtle cover crates strictly inside wide clear cells (never blocking stairs/doorways!)
-  const aPos = cellCenter(1, 1);
-  boxes.push({ x: aPos.x - 1.8, y: 0.9, z: aPos.z + 1.8, w: 2.2, h: 1.8, d: 2.2, type: 'crate' });
-  const bPos = cellCenter(10, 2);
-  boxes.push({ x: bPos.x + 1.6, y: UPPER_Y + 0.9, z: bPos.z - 1.6, w: 2.2, h: 1.8, d: 2.2, type: 'crate' });
-  const midPos = cellCenter(4, 5);
-  boxes.push({ x: midPos.x + 2.0, y: 0.95, z: midPos.z, w: 2.0, h: 1.9, d: 2.0, type: 'crate' });
+  // Place user-authored cover crates & CS-style double wooden doors (zero-overlap 1.8m crate sizing!)
+  for (const p of PROPS) {
+    const { x, z } = cellCenter(p.c, p.r);
+    const baseY = p.level === 'upper' ? UPPER_Y : 0;
+    const px = x + p.ox;
+    const pz = z + p.oz;
+
+    if (p.kind === 'crate' || p.kind === 'tall') {
+      const h = p.kind === 'tall' ? 2.6 : 1.8;
+      boxes.push({ x: px, y: baseY + h / 2, z: pz, w: 1.8, h, d: 1.8, type: 'crate' });
+    } else if (p.kind === 'door_h') {
+      // Twin wooden door leaves leaving a crisp 3.3m walkable center doorway + overhead lintel
+      const leafW = 2.1;
+      const thick = 0.65;
+      const dh = 2.85;
+      boxes.push({ x: x - (CELL / 2 - leafW / 2), y: baseY + dh / 2, z, w: leafW, h: dh, d: thick, type: 'door' });
+      boxes.push({ x: x + (CELL / 2 - leafW / 2), y: baseY + dh / 2, z, w: leafW, h: dh, d: thick, type: 'door' });
+      boxes.push({ x, y: baseY + dh + 0.35, z, w: CELL, h: 0.7, d: thick, type: 'door' });
+    } else if (p.kind === 'door_v') {
+      const leafD = 2.1;
+      const thick = 0.65;
+      const dh = 2.85;
+      boxes.push({ x, y: baseY + dh / 2, z: z - (CELL / 2 - leafD / 2), w: thick, h: dh, d: leafD, type: 'door' });
+      boxes.push({ x, y: baseY + dh / 2, z: z + (CELL / 2 - leafD / 2), w: thick, h: dh, d: leafD, type: 'door' });
+      boxes.push({ x, y: baseY + dh + 0.35, z, w: thick, h: 0.7, d: CELL, type: 'door' });
+    }
+  }
 
   return {
     boxes,

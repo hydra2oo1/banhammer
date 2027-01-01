@@ -30,7 +30,7 @@
       <div class="menu-badge">VAC STATUS: DISABLED // EST. 2004</div>
       <div class="menu-title">BANHAMMER '04</div>
       <div class="menu-sub">
-        <strong>Bomb Defusal (de_dust2)</strong> — Create a custom lobby with friends, download cheats from the sketchy in-game browser, and call Admin Trials before getting banned.
+        <strong>Bomb Defusal (Dust Overpass)</strong> — Create a custom lobby with friends, download cheats from the sketchy in-game browser, and call Admin Trials before getting banned.
       </div>
       <div class="form-grid">
         <div class="field">
@@ -86,7 +86,7 @@
         <button id="btn-join-back" class="btn-secondary" style="padding:6px 12px;">BACK</button>
       </div>
       <div class="join-code-row">
-        <input id="inp-join-code" type="text" maxlength="16" placeholder="ENTER ROOM CODE (e.g. DUST2)" value="DE_DUST2_04" />
+        <input id="inp-join-code" type="text" maxlength="16" placeholder="ENTER ROOM CODE (e.g. OVERPASS)" value="OVERPASS_04" />
         <button id="btn-join-code" class="btn-primary" style="flex:0 0 auto;padding:10px 18px;font-size:14px;">JOIN</button>
       </div>
       <div id="join-error" class="lobby-error hidden"></div>
@@ -104,7 +104,7 @@
       <div class="lobby-header">
         <div>
           <div class="menu-badge" id="lobby-role-badge" style="margin-bottom:4px;">HOST LOBBY</div>
-          <h2 class="lobby-title">ROOM: <span id="lobby-room-code">DE_DUST2_04</span></h2>
+          <h2 class="lobby-title">ROOM: <span id="lobby-room-code">OVERPASS_04</span></h2>
         </div>
         <div style="display:flex;gap:8px;align-items:center;">
           <button id="btn-copy-invite" class="btn-secondary" style="padding:7px 12px;font-size:11px;">COPY INVITE LINK</button>
@@ -115,7 +115,7 @@
       <div class="lobby-code-setup" id="lobby-code-setup">
         <div class="field" style="flex:1;">
           <label>ROOM CODE</label>
-          <input id="inp-lobby-code" type="text" maxlength="16" value="DE_DUST2_04" />
+          <input id="inp-lobby-code" type="text" maxlength="16" value="OVERPASS_04" />
         </div>
         <div class="field" style="width:170px;">
           <label>LOBBY TYPE</label>
@@ -159,8 +159,7 @@
             <div class="field" style="grid-column: span 2;">
               <label>MAP</label>
               <select id="set-mapId">
-                <option value="overpass" selected>Dust Overpass (Your 2-Level Map!)</option>
-                <option value="dust2">de_dust2 Pro (Classic CS2-Style)</option>
+                <option value="overpass" selected>Dust Overpass (2-Level Map)</option>
               </select>
             </div>
             <div class="field">
@@ -284,7 +283,7 @@
     <div id="radar-wrap">
       <canvas id="radar-canvas" width="176" height="176"></canvas>
     </div>
-    <div id="radar-label">de_dust2_04</div>
+    <div id="radar-label">OVERPASS</div>
 
     <div id="round-bar">
       <span class="score-ct">CT <span id="score-ct">0</span> <small id="alive-ct" class="alive-pip">(4)</small></span>
@@ -421,8 +420,8 @@
   <div id="scoreboard" class="hidden">
     <div class="sb-box">
       <div class="sb-header">
-        <span>BANHAMMER '04 — de_dust2_04</span>
-        <span id="sb-room-lbl">ROOM: DE_DUST2_04</span>
+        <span>BANHAMMER '04 — Dust Overpass</span>
+        <span id="sb-room-lbl">ROOM: OVERPASS_04</span>
       </div>
       <table class="sb-table">
         <thead>
