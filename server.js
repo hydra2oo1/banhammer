@@ -469,9 +469,13 @@ function resolveTrial(room) {
 
   const banned = banVotes > innocentVotes;
   const guilty = t.usedCheats.length > 0;
+  // New rules: nobody gets permanently kicked!
+  // - Guilty cheater: cheats cleared & hack-suspended for 2 rounds (handled on clients).
+  // - False ban (innocent): false accuser pays $1000 fine to the accused (handled on clients).
   const targetClient = room.clients.get(t.targetId);
-  if (banned && targetClient) {
-    targetClient.banned = true;
+  if (banned && guilty && targetClient) {
+    targetClient.activeCheats = [];
+    targetClient.cheatHistory.clear();
   }
 
   broadcastRoom(room, {

@@ -4,10 +4,10 @@ import { sound } from './audio.js';
 import { createTextures } from './textures.js';
 import { CHEATS, CHEAT_BY_ID } from './cheats.js';
 import {
-  MAP_HALF, MAP_BOXES, CT_SPAWNS, T_SPAWNS, WAYPOINTS, BOMB_SITES,
+  MAP_HALF, MAP_BOXES, COLLIDERS, CT_SPAWNS, T_SPAWNS, WAYPOINTS, BOMB_SITES,
   buildMapMeshes, raycastMap, resolveCircleCollisions, getFloorHeight, getCallout, setActiveMap
 } from './map.js';
-import { createCharacterMesh, createViewmodels, animateCharacter } from './models.js';
+import { createCharacterMesh, createViewmodels, animateCharacter, buildWeaponProp } from './models.js';
 import { createSkyDome, VfxManager } from './vfx.js';
 import { NetClient } from './net.js';
 
@@ -16,7 +16,11 @@ const WEAPONS = {
   ak47:   { id: 'ak47',   name: 'AK-47',  dmg: 34, hsMult: 3.1, rpm: 600, mag: 30, reserve: 90, reload: 1.5, spread: 0.022, recoil: 0.026, range: 95, auto: true,  color: 0x6b4423 },
   awp:    { id: 'awp',    name: 'AWP',    dmg: 112,hsMult: 2.0, rpm: 55,  mag: 10, reserve: 30, reload: 2.1, spread: 0.004, recoil: 0.075, range: 120,auto: false, color: 0x2f5a3c },
   deagle: { id: 'deagle', name: 'DEAGLE', dmg: 52, hsMult: 2.6, rpm: 220, mag: 7,  reserve: 35, reload: 1.3, spread: 0.018, recoil: 0.045, range: 85, auto: false, color: 0xb5bec7 },
-  knife:  { id: 'knife',  name: 'KNIFE',  dmg: 58, hsMult: 1.7, rpm: 140, mag: 99, reserve: 0,  reload: 0,   spread: 0.0,   recoil: 0.01,  range: 3.4,auto: true,  color: 0xd0d8e0 }
+  knife:  { id: 'knife',  name: 'KNIFE',  dmg: 58, hsMult: 1.7, rpm: 140, mag: 99, reserve: 0,  reload: 0,   spread: 0.0,   recoil: 0.01,  range: 3.4,auto: true,  color: 0xd0d8e0 },
+  he:     { id: 'he',     name: 'HE GRENADE', dmg: 98, hsMult: 1.0, rpm: 60, mag: 1, reserve: 0, reload: 0, spread: 0.0, recoil: 0.02, range: 28, auto: false, color: 0x4f5a38 },
+  flash:  { id: 'flash',  name: 'FLASHBANG',  dmg: 0,  hsMult: 1.0, rpm: 60, mag: 1, reserve: 0, reload: 0, spread: 0.0, recoil: 0.02, range: 28, auto: false, color: 0xf0edd2 },
+  smoke:  { id: 'smoke',  name: 'SMOKE RED',  dmg: 0,  hsMult: 1.0, rpm: 60, mag: 1, reserve: 0, reload: 0, spread: 0.0, recoil: 0.02, range: 28, auto: false, color: 0x3d4a2f },
+  pyro:   { id: 'pyro',   name: 'PYRO GREN',  dmg: 36, hsMult: 1.0, rpm: 60, mag: 1, reserve: 0, reload: 0, spread: 0.0, recoil: 0.02, range: 28, auto: false, color: 0xffa826 }
 };
 
 const BOT_NAMES = [
@@ -129,7 +133,11 @@ const SHOP_ITEMS = [
   { id: 'awp',       type: 'weapon', name: 'AWP Sniper',      price: 4200, desc: 'Heavy bolt-action sniper. One-shot body kill anywhere.' },
   { id: 'deagle',    type: 'weapon', name: 'Desert Eagle',    price: 0,    desc: 'Starter heavy pistol. Always free in your inventory.' },
   { id: 'armor',     type: 'gear',   name: 'Kevlar + Helmet', price: 800,  desc: '100 Armor. Absorbs 45% of incoming bullet damage.' },
-  { id: 'defusekit', type: 'gear',   name: 'Defuse Kit (CT)', price: 400,  desc: 'Cuts C4 defuse time from 4.5s down to 2.5s!' }
+  { id: 'defusekit', type: 'gear',   name: 'Defuse Kit (CT)', price: 400,  desc: 'Cuts C4 defuse time from 4.5s down to 2.5s!' },
+  { id: 'he',        type: 'grenade',name: 'HE Hand Grenade', price: 300,  desc: 'M67 frag grenade. Bounces off walls and explodes for splash damage! [5]' },
+  { id: 'flash',     type: 'grenade',name: 'M-84 Flashbang',  price: 200,  desc: 'Blinds enemies & bots looking at it with a whiteout flash & ring! [6]' },
+  { id: 'smoke',     type: 'grenade',name: 'M18 Smoke Red',   price: 300,  desc: 'Thick billowing red smoke cloud that blocks vision & bots for 14s! [7]' },
+  { id: 'pyro',      type: 'grenade',name: 'Pyro Grenade',    price: 400,  desc: 'Shatters on impact into a burning fire pool (36 DPS, 7.5s)! [8]' }
 ];
 
 // Tracers routed through pooled VFX manager
@@ -165,11 +173,12 @@ const player = {
   ownedWeapons: new Set(['deagle', 'knife']),
   alive: true,
   banned: false,
+  hackBanRounds: 0, // 2-round hack suspension when caught cheating!
   grounded: true,
   crouch: false,
   weapon: 'deagle',
-  ammo: { ak47: 30, awp: 10, deagle: 7, knife: 99 },
-  reserve: { ak47: 90, awp: 30, deagle: 35, knife: 0 },
+  ammo: { ak47: 30, awp: 10, deagle: 7, knife: 99, he: 0, flash: 0, smoke: 0, pyro: 0 },
+  reserve: { ak47: 90, awp: 30, deagle: 35, knife: 0, he: 0, flash: 0, smoke: 0, pyro: 0 },
   reloading: 0,
   fireCd: 0,
   bloom: 0,
@@ -569,6 +578,7 @@ function renderBuyMenu() {
   for (const item of SHOP_ITEMS) {
     if (item.id === 'defusekit' && player.team !== 'CT') continue;
     const isOwned = (item.type === 'weapon' && player.ownedWeapons.has(item.id)) ||
+                    (item.type === 'grenade' && (player.ammo[item.id] || 0) >= 1) ||
                     (item.id === 'armor' && player.armor >= 100) ||
                     (item.id === 'defusekit' && player.hasDefuseKit);
     const canAfford = player.money >= item.price;
@@ -601,6 +611,11 @@ function renderBuyMenu() {
         player.reserve[item.id] = WEAPONS[item.id].reserve;
         switchWeapon(item.id);
         addChat('SYS', `[BUY] Purchased ${item.name} for $${item.price}!`, 'SYS');
+      } else if (item.type === 'grenade') {
+        player.ownedWeapons.add(item.id);
+        player.ammo[item.id] = 1;
+        switchWeapon(item.id);
+        addChat('SYS', `[BUY] Purchased ${item.name}! Press [5] & Left-Click to throw.`, 'SYS');
       } else if (item.id === 'armor') {
         player.armor = 100;
         addChat('SYS', `[BUY] Purchased Kevlar + Helmet!`, 'SYS');
@@ -631,6 +646,7 @@ function renderCheatBrowser() {
   for (const c of CHEATS) {
     const owned = player.downloadedCheats.has(c.id);
     const active = player.activeCheats.has(c.id);
+    const suspended = player.hackBanRounds > 0;
     const canAfford = player.money >= c.price;
     const card = document.createElement('div');
     card.className = 'cheat-card' + (active ? ' active' : '');
@@ -645,13 +661,17 @@ function renderCheatBrowser() {
         <span>by ${c.uploader} • ${c.size}</span>
       </div>
       <div class="dl-bar hidden" id="dlbar-${c.id}"><div class="dl-fill" id="dlfill-${c.id}"></div></div>
-      <button class="cheat-btn ${owned ? (active ? 'on' : 'off') : (canAfford ? 'dl' : 'broke')}" id="cbtn-${c.id}">
-        ${owned ? (active ? '✔ ENABLED (Click to disable)' : 'ENABLE CHEAT') : (canAfford ? '⬇ BUY & DOWNLOAD ($' + c.price + ')' : 'NEED $' + (c.price - player.money))}
+      <button class="cheat-btn ${suspended ? 'broke' : (owned ? (active ? 'on' : 'off') : (canAfford ? 'dl' : 'broke'))}" id="cbtn-${c.id}">
+        ${suspended ? 'LOCKED (' + player.hackBanRounds + 'R LEFT)' : (owned ? (active ? '✔ ENABLED (Click to disable)' : 'ENABLE CHEAT') : (canAfford ? '⬇ BUY & DOWNLOAD ($' + c.price + ')' : 'NEED $' + (c.price - player.money)))}
       </button>
     `;
     grid.appendChild(card);
 
     card.querySelector(`#cbtn-${c.id}`).onclick = () => {
+      if (player.hackBanRounds > 0) {
+        addChat('WARN', `Hack-suspended for ${player.hackBanRounds} more round(s)! Play legit!`, 'WARN');
+        return;
+      }
       if (!player.downloadedCheats.has(c.id)) {
         if (player.money < c.price) return;
         player.money -= c.price;
@@ -689,6 +709,10 @@ function renderCheatBrowser() {
 function toggleCheat(id, forceState = null) {
   if (!player.downloadedCheats.has(id)) return;
   const want = forceState !== null ? forceState : !player.activeCheats.has(id);
+  if (want && player.hackBanRounds > 0) {
+    addChat('WARN', `Cannot enable hacks — suspended for ${player.hackBanRounds} more round(s)!`, 'WARN');
+    return;
+  }
   if (want) {
     player.activeCheats.add(id);
     player.cheatHistory.add(id);
@@ -756,8 +780,14 @@ function respawnLocal() {
   player.hp = 100;
   player.alive = true;
   player.reloading = 0;
-  player.ammo = { ak47: 30, awp: 10, deagle: 7, knife: 99 };
-  player.reserve = { ak47: 90, awp: 30, deagle: 35, knife: 0 };
+  const savedHe = player.ammo.he || 0;
+  const savedFlash = player.ammo.flash || 0;
+  const savedSmoke = player.ammo.smoke || 0;
+  const savedPyro = player.ammo.pyro || 0;
+  player.ammo = { ak47: 30, awp: 10, deagle: 7, knife: 99, he: savedHe, flash: savedFlash, smoke: savedSmoke, pyro: savedPyro };
+  player.reserve = { ak47: 90, awp: 30, deagle: 35, knife: 0, he: 0, flash: 0, smoke: 0, pyro: 0 };
+  flashBlindTimer = 0;
+  $('flashbang-overlay').style.opacity = '0';
   $('death-banner').classList.add('hidden');
 }
 
@@ -898,9 +928,366 @@ function getAimRay() {
   return { eye, dir };
 }
 
+// ================== THROWN GRENADES (M67 HE, M-84 FLASH, M18 SMOKE) ==================
+const activeGrenades = [];
+const activeSmokes = [];
+const activeFires = [];
+let flashBlindTimer = 0;
+let flashMaxDur = 1.0;
+
+function spawnFirePool(pos, ownerId, ownerName, ownerTeam) {
+  // Smoke puts out pyro fire (classic CS interaction!)
+  for (const s of activeSmokes) {
+    if (Math.hypot(s.pos.x - pos.x, s.pos.z - pos.z) < s.radius + 2.0) {
+      sound.playSmokePop();
+      return;
+    }
+  }
+  sound.playPyroIgnite();
+  const group = new THREE.Group();
+  const baseY = Math.max(0.04, getFloorHeight(pos.x, pos.z, 0.3, pos.y + 0.5) + 0.04);
+  group.position.set(pos.x, baseY, pos.z);
+
+  const scorch = new THREE.Mesh(
+    new THREE.CircleGeometry(3.8, 22),
+    new THREE.MeshBasicMaterial({ color: 0x24160e, transparent: true, opacity: 0.72, depthWrite: false })
+  );
+  scorch.rotation.x = -Math.PI / 2;
+  group.add(scorch);
+
+  const glowRing = new THREE.Mesh(
+    new THREE.RingGeometry(2.6, 3.8, 24),
+    new THREE.MeshBasicMaterial({ color: 0xff621a, transparent: true, opacity: 0.38, side: THREE.DoubleSide, depthWrite: false })
+  );
+  glowRing.rotation.x = -Math.PI / 2;
+  glowRing.position.y = 0.02;
+  group.add(glowRing);
+
+  const flames = [];
+  const fCols = [0xff4500, 0xff8c00, 0xffd02b, 0xff2a00];
+  for (let i = 0; i < 14; i++) {
+    const a = (i / 14) * Math.PI * 2 + (i % 3) * 0.25;
+    const rad = i < 4 ? 0.65 : (i < 9 ? 1.85 : 2.95);
+    const h = 1.0 + (i % 4) * 0.32;
+    const cone = new THREE.Mesh(
+      new THREE.ConeGeometry(0.42 + (i % 3) * 0.14, h, 6),
+      new THREE.MeshBasicMaterial({ color: fCols[i % fCols.length], transparent: true, opacity: 0.85, depthWrite: false })
+    );
+    cone.position.set(Math.cos(a) * rad, h / 2, Math.sin(a) * rad);
+    group.add(cone);
+    flames.push({ mesh: cone, baseH: h, phase: i * 1.1 });
+  }
+
+  const light = new THREE.PointLight(0xff7722, 6.5, 16);
+  light.position.set(0, 1.35, 0);
+  group.add(light);
+
+  scene.add(group);
+  activeFires.push({
+    group, flames, light, scorch, glowRing,
+    pos: group.position.clone(),
+    radius: 3.9,
+    age: 0,
+    life: 7.5,
+    tickAccum: 0,
+    ownerId, ownerName, ownerTeam
+  });
+}
+
+function updateFires(dt) {
+  for (let i = activeFires.length - 1; i >= 0; i--) {
+    const f = activeFires[i];
+    f.age += dt;
+    const fadeOut = Math.min(1, (f.life - f.age) / 1.4);
+    f.light.intensity = fadeOut * (5.5 + Math.sin(f.age * 16) * 1.4);
+    f.scorch.material.opacity = fadeOut * 0.72;
+    f.glowRing.material.opacity = fadeOut * (0.3 + Math.sin(f.age * 10) * 0.1);
+    for (const fl of f.flames) {
+      const flick = 0.72 + Math.sin(f.age * 14 + fl.phase) * 0.28;
+      fl.mesh.scale.set(1, flick * fadeOut, 1);
+      fl.mesh.position.y = (fl.baseH * flick * fadeOut) / 2;
+      fl.mesh.material.opacity = fadeOut * 0.84;
+    }
+
+    // Apply burn Damage-Over-Time every 0.35s
+    f.tickAccum += dt;
+    if (f.tickAccum >= 0.35 && f.age < f.life - 0.5) {
+      f.tickAccum = 0;
+      const dmg = 13; // ~37 DPS
+      const attackerObj = f.ownerId === 'local'
+        ? player
+        : (entities.get(f.ownerId) || { id: f.ownerId, name: f.ownerName, team: f.ownerTeam, kills: 0, headshots: 0, activeCheats: new Set() });
+
+      for (const ent of entities.values()) {
+        if (!ent.isBot || !ent.alive || ent.banned) continue;
+        if (Math.hypot(ent.pos.x - f.pos.x, ent.pos.z - f.pos.z) < f.radius && Math.abs(ent.pos.y - f.pos.y) < 1.8) {
+          damageEntity(ent, dmg, attackerObj, 'pyro', false);
+        }
+      }
+      if (player.alive && !player.banned && Math.hypot(player.pos.x - f.pos.x, player.pos.z - f.pos.z) < f.radius && Math.abs(player.pos.y - f.pos.y) < 1.8) {
+        damageLocal(f.ownerId === 'local' ? 6 : dmg, f.ownerName, f.ownerId, f.ownerTeam, 'pyro', false, false);
+      }
+    }
+
+    if (f.age >= f.life) {
+      scene.remove(f.group);
+      f.flames.forEach(fl => { fl.mesh.geometry.dispose(); fl.mesh.material.dispose(); });
+      activeFires.splice(i, 1);
+    }
+  }
+}
+
+function spawnSmokeCloud(pos) {
+  // Smoke extinguishes any nearby pyro fire pools!
+  for (let i = activeFires.length - 1; i >= 0; i--) {
+    const f = activeFires[i];
+    if (Math.hypot(f.pos.x - pos.x, f.pos.z - pos.z) < 5.5) {
+      scene.remove(f.group);
+      f.flames.forEach(fl => { fl.mesh.geometry.dispose(); fl.mesh.material.dispose(); });
+      activeFires.splice(i, 1);
+    }
+  }
+  sound.playSmokePop();
+  const group = new THREE.Group();
+  group.position.set(pos.x, Math.max(0.2, pos.y), pos.z);
+  const palette = [0xc94f4d, 0xa84746, 0x996b6b, 0xd46a66];
+  const puffs = [];
+  for (let i = 0; i < 16; i++) {
+    const mat = new THREE.MeshStandardMaterial({
+      color: palette[i % palette.length],
+      roughness: 1.0,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false
+    });
+    const rad = 1.45 + (i % 4) * 0.48;
+    const mesh = new THREE.Mesh(new THREE.IcosahedronGeometry(rad, 1), mat);
+    const a = (i / 16) * Math.PI * 2;
+    const spread = i < 4 ? 0.5 : (i < 10 ? 1.85 : 2.9);
+    const by = i < 6 ? 1.3 + (i % 3) * 0.7 : 0.7 + (i % 4) * 0.6;
+    mesh.position.set(Math.cos(a) * spread, by, Math.sin(a) * spread);
+    group.add(mesh);
+    puffs.push({ mesh, baseY: by, phase: i * 0.9, baseScale: 1 });
+  }
+  scene.add(group);
+  activeSmokes.push({ group, puffs, pos: group.position.clone(), radius: 4.3, age: 0, life: 14.0 });
+}
+
+function isBlockedBySmoke(a, b) {
+  if (activeSmokes.length === 0) return false;
+  const abx = b.x - a.x, abz = b.z - a.z;
+  const lenSq = abx * abx + abz * abz;
+  if (lenSq < 0.01) return false;
+  for (const s of activeSmokes) {
+    if (s.age < 0.6 || s.age > s.life - 1.5) continue;
+    const t = Math.max(0, Math.min(1, ((s.pos.x - a.x) * abx + (s.pos.z - a.z) * abz) / lenSq));
+    const cx = a.x + abx * t;
+    const cz = a.z + abz * t;
+    const d = Math.hypot(cx - s.pos.x, cz - s.pos.z);
+    if (d < s.radius) return true;
+  }
+  return false;
+}
+
+function updateSmokes(dt) {
+  for (let i = activeSmokes.length - 1; i >= 0; i--) {
+    const s = activeSmokes[i];
+    s.age += dt;
+    const fadeIn = Math.min(1, s.age / 1.15);
+    const fadeOut = Math.min(1, (s.life - s.age) / 2.6);
+    const env = Math.max(0, Math.min(fadeIn, fadeOut));
+    s.puffs.forEach((p, idx) => {
+      const drift = Math.sin(s.age * 0.8 + p.phase) * 0.25;
+      p.mesh.position.y = p.baseY + drift + s.age * 0.025;
+      p.mesh.rotation.y += dt * (idx % 2 === 0 ? 0.2 : -0.18);
+      p.mesh.scale.setScalar(0.55 + fadeIn * 0.6 + Math.sin(s.age + p.phase) * 0.05);
+      p.mesh.material.opacity = env * 0.78;
+    });
+    if (s.age >= s.life) {
+      scene.remove(s.group);
+      s.puffs.forEach(p => { p.mesh.geometry.dispose(); p.mesh.material.dispose(); });
+      activeSmokes.splice(i, 1);
+    }
+  }
+}
+
+function spawnGrenade(origin, vel, ownerId, ownerName, ownerTeam, grenadeType = 'he') {
+  const mesh = buildWeaponProp(THREE, grenadeType);
+  mesh.scale.setScalar(grenadeType === 'flash' ? 1.4 : (grenadeType === 'smoke' ? 1.3 : (grenadeType === 'pyro' ? 1.4 : 1.35)));
+  mesh.position.copy(origin);
+  scene.add(mesh);
+  activeGrenades.push({
+    mesh,
+    type: grenadeType,
+    pos: origin.clone(),
+    vel: vel.clone(),
+    fuse: grenadeType === 'flash' ? 1.4 : (grenadeType === 'smoke' ? 1.6 : (grenadeType === 'pyro' ? 1.7 : 1.8)),
+    ownerId,
+    ownerName,
+    ownerTeam,
+    spin: new THREE.Vector3(Math.random() * 6 + 4, Math.random() * 4, Math.random() * 5)
+  });
+}
+
+function detonateGrenade(g) {
+  if (g.type === 'pyro') {
+    spawnFirePool(g.pos, g.ownerId, g.ownerName, g.ownerTeam);
+    return;
+  }
+  if (g.type === 'smoke') {
+    spawnSmokeCloud(g.pos);
+    return;
+  }
+  if (g.type === 'flash') {
+    vfx.triggerMuzzleLight(g.pos, 0xffffff, 36, 0.25);
+    vfx.spawnImpact(g.pos, false, 10);
+
+    // Check player line-of-sight & look angle (turning away saves you!)
+    let playerStrength = 0;
+    if (player.alive && !player.banned) {
+      const { eye, dir } = getAimRay();
+      const toFlash = g.pos.clone().sub(eye);
+      const dist = toFlash.length();
+      if (dist < 26) {
+        const fDir = toFlash.clone().divideScalar(Math.max(0.01, dist));
+        const wallDist = raycastMap(eye.x, eye.y, eye.z, fDir.x, fDir.y, fDir.z, dist);
+        if (wallDist >= dist - 0.5) {
+          const facing = dir.dot(fDir); // 1.0 = looking straight at flash, -1.0 = turned around
+          const distFactor = Math.max(0.2, 1 - dist / 28);
+          const angleFactor = facing > 0.2 ? Math.min(1, (facing - 0.1) / 0.65) : 0.18;
+          playerStrength = distFactor * angleFactor;
+          const dur = facing > 0.2 ? (1.2 + playerStrength * 2.4) : 0.45;
+          flashBlindTimer = Math.max(flashBlindTimer, dur);
+          flashMaxDur = Math.max(dur, 0.5);
+        }
+      }
+    }
+    sound.playFlashbang(playerStrength > 0 ? Math.min(1, playerStrength + 0.25) : 0.15);
+
+    // Blind AI bots with line-of-sight to the flashbang!
+    for (const ent of entities.values()) {
+      if (!ent.isBot || !ent.alive || ent.banned) continue;
+      const eye = new THREE.Vector3(ent.pos.x, ent.pos.y + 1.55, ent.pos.z);
+      const toFlash = g.pos.clone().sub(eye);
+      const dist = toFlash.length();
+      if (dist < 24) {
+        const fDir = toFlash.clone().divideScalar(Math.max(0.01, dist));
+        if (raycastMap(eye.x, eye.y, eye.z, fDir.x, fDir.y, fDir.z, dist) >= dist - 0.5) {
+          ent.flashTimer = Math.max(ent.flashTimer || 0, 2.8 * (1 - dist / 28) + 0.8);
+        }
+      }
+    }
+    return;
+  }
+
+  vfx.triggerExplosion(g.pos);
+  sound.playExplosion();
+  const radius = 9.5;
+  const maxDmg = 98;
+  const attackerObj = g.ownerId === 'local'
+    ? player
+    : (entities.get(g.ownerId) || { id: g.ownerId, name: g.ownerName, team: g.ownerTeam, kills: 0, headshots: 0, activeCheats: new Set() });
+
+  // Splash damage to bots
+  for (const ent of entities.values()) {
+    if (!ent.isBot || !ent.alive || ent.banned) continue;
+    if (ent.team === g.ownerTeam && ent.id !== g.ownerId) continue;
+    const d = ent.pos.distanceTo(g.pos);
+    if (d < radius) {
+      const dmg = Math.round(maxDmg * Math.max(0.15, 1 - d / radius));
+      damageEntity(ent, dmg, attackerObj, 'he', false);
+    }
+  }
+  // Splash damage to local player (self or enemy grenade)
+  if (player.alive && !player.banned && (g.ownerTeam !== player.team || g.ownerId === 'local')) {
+    const d = player.pos.distanceTo(g.pos);
+    if (d < radius) {
+      const mult = g.ownerId === 'local' ? 0.55 : 1.0;
+      const dmg = Math.round(maxDmg * Math.max(0.12, 1 - d / radius) * mult);
+      damageLocal(dmg, g.ownerName, g.ownerId, g.ownerTeam, 'he', false, false);
+    }
+  }
+}
+
+function updateGrenades(dt) {
+  const r = 0.14;
+  for (let i = activeGrenades.length - 1; i >= 0; i--) {
+    const g = activeGrenades[i];
+    g.fuse -= dt;
+    g.vel.y -= 20 * dt;
+    const next = g.pos.clone().addScaledVector(g.vel, dt);
+
+    // Bounce off map AABBs
+    for (let k = 0; k < COLLIDERS.length; k++) {
+      const b = COLLIDERS[k];
+      if (next.x + r > b.minX && next.x - r < b.maxX &&
+          next.y + r > b.minY && next.y - r < b.maxY &&
+          next.z + r > b.minZ && next.z - r < b.maxZ) {
+        const hitX = g.pos.x + r <= b.minX || g.pos.x - r >= b.maxX;
+        const hitY = g.pos.y + r <= b.minY || g.pos.y - r >= b.maxY;
+        const hitZ = g.pos.z + r <= b.minZ || g.pos.z - r >= b.maxZ;
+        if (hitY) { g.vel.y *= -0.45; g.vel.x *= 0.72; g.vel.z *= 0.72; }
+        else if (hitX) { g.vel.x *= -0.58; }
+        else if (hitZ) { g.vel.z *= -0.58; }
+        sound.playGrenadeBounce();
+        next.copy(g.pos).addScaledVector(g.vel, dt * 0.5);
+        break;
+      }
+    }
+
+    // Ground bounce (pyro grenade shatters immediately on ground impact!)
+    if (next.y < 0.14) {
+      next.y = 0.14;
+      if (g.type === 'pyro') {
+        g.pos.copy(next);
+        g.fuse = 0;
+      } else {
+        if (Math.abs(g.vel.y) > 1.2) sound.playGrenadeBounce();
+        g.vel.y *= -0.44;
+        g.vel.x *= 0.74;
+        g.vel.z *= 0.74;
+      }
+    }
+
+    g.pos.copy(next);
+    g.mesh.position.copy(g.pos);
+    g.mesh.rotation.x += g.spin.x * dt;
+    g.mesh.rotation.y += g.spin.y * dt;
+    g.mesh.rotation.z += g.spin.z * dt;
+
+    if (g.fuse <= 0) {
+      scene.remove(g.mesh);
+      detonateGrenade(g);
+      activeGrenades.splice(i, 1);
+    }
+  }
+}
+
 function fireWeapon() {
   if (!player.alive || player.banned || player.fireCd > 0 || player.reloading > 0) return;
   const w = WEAPONS[player.weapon];
+
+  // Throw M67 HE, M-84 Flashbang, M18 Smoke Red, or Pyro Grenade!
+  if (w.id === 'he' || w.id === 'flash' || w.id === 'smoke' || w.id === 'pyro') {
+    if ((player.ammo[w.id] || 0) <= 0) return;
+    player.ammo[w.id] = 0;
+    player.ownedWeapons.delete(w.id);
+    sound.playPinPull();
+    const { eye, dir } = getAimRay();
+    const origin = eye.clone().addScaledVector(dir, 0.55);
+    const throwVel = dir.clone().multiplyScalar(17.5).add(new THREE.Vector3(0, 4.2, 0)).addScaledVector(player.vel, 0.35);
+    spawnGrenade(origin, throwVel, 'local', player.name, player.team, w.id);
+    if (net.connected) {
+      net.send({
+        type: 'round_event',
+        event: 'grenade_throw',
+        data: { ox: origin.x, oy: origin.y, oz: origin.z, vx: throwVel.x, vy: throwVel.y, vz: throwVel.z, ownerId: net.id, ownerName: player.name, ownerTeam: player.team, grenadeType: w.id }
+      });
+    }
+    switchWeapon(player.ownedWeapons.has('ak47') ? 'ak47' : (player.ownedWeapons.has('awp') ? 'awp' : 'deagle'));
+    return;
+  }
+
   if (w.id !== 'knife' && player.ammo[w.id] <= 0) {
     startReload();
     return;
@@ -1013,7 +1400,7 @@ function intersectSphere(orig, dir, center, radius) {
 
 function startReload() {
   const w = WEAPONS[player.weapon];
-  if (w.id === 'knife' || player.reloading > 0) return;
+  if (w.id === 'knife' || w.id === 'he' || w.id === 'flash' || w.id === 'smoke' || w.id === 'pyro' || player.reloading > 0) return;
   if (player.ammo[w.id] >= w.mag || player.reserve[w.id] <= 0) return;
   isScoped = false;
   $('awp-scope').classList.add('hidden');
@@ -1041,7 +1428,21 @@ function getLivingByTeam(team) {
 
 function startNewRound(increment = false) {
   if (matchOver) return;
-  if (increment) roundNum++;
+  if (increment) {
+    roundNum++;
+    // Count down 2-round hack suspension on each new round!
+    if (player.hackBanRounds > 0) {
+      player.hackBanRounds--;
+      if (player.hackBanRounds === 0) {
+        addChat('SYS', '[ADMIN] Your hack suspension has ended. (Be careful!)', 'SYS');
+      } else {
+        addChat('WARN', `[ADMIN] Hack suspension active: ${player.hackBanRounds} round left.`, 'WARN');
+      }
+    }
+    for (const ent of entities.values()) {
+      if (ent.hackBanRounds > 0) ent.hackBanRounds--;
+    }
+  }
   ROUND_FREEZE_TIME = lobbySettings.freezeTime;
   ROUND_LIVE_TIME = lobbySettings.roundTime;
   BOMB_EXPLODE_TIME = lobbySettings.bombTimer;
@@ -1060,6 +1461,19 @@ function startNewRound(increment = false) {
   bomb.timer = BOMB_EXPLODE_TIME;
   bomb.beepAccum = 0;
   c4Group.visible = false;
+  while (activeSmokes.length > 0) {
+    const s = activeSmokes.pop();
+    scene.remove(s.group);
+    s.puffs.forEach(p => { p.mesh.geometry.dispose(); p.mesh.material.dispose(); });
+  }
+  while (activeGrenades.length > 0) {
+    scene.remove(activeGrenades.pop().mesh);
+  }
+  while (activeFires.length > 0) {
+    const f = activeFires.pop();
+    scene.remove(f.group);
+    f.flames.forEach(fl => { fl.mesh.geometry.dispose(); fl.mesh.material.dispose(); });
+  }
 
   $('round-banner').classList.add('hidden');
   $('bomb-banner').classList.add('hidden');
@@ -1389,6 +1803,7 @@ function resolveLocalTrial(t) {
   showVerdict({
     targetId: t.targetId,
     targetName: t.targetName,
+    accuserId: t.accuserId,
     accuserName: t.accuserName,
     banned,
     guilty,
@@ -1448,31 +1863,57 @@ function showVerdict(res) {
 
   if (res.banned) {
     sound.playBanhammer();
+    const isSelfTarget = (res.targetId === net.id || res.targetId === 'local');
+    const isSelfAccuser = (res.accuserId === net.id || res.accuserId === 'local');
     const ent = entities.get(res.targetId);
-    if (ent) {
-      ent.banned = true;
-      ent.alive = false;
-      ent.model.group.visible = false;
-    }
-    if (res.targetId === net.id || res.targetId === 'local') {
-      player.banned = true;
-      player.alive = false;
-    }
+
     if (res.guilty) {
+      // GUILTY CHEATER: Still plays, cheats stripped, NO hacks allowed for 2 rounds!
+      if (ent) {
+        ent.hackBanRounds = 2;
+        ent.activeCheats?.clear();
+        ent.cheatHistory?.clear();
+        ent.susScore = 0;
+        ent.snaps = 0;
+        ent.prefires = 0;
+        ent.spinTicks = 0;
+      }
+      if (isSelfTarget) {
+        player.hackBanRounds = 2;
+        player.activeCheats.clear();
+        player.cheatHistory.clear();
+        player.susScore = 0;
+        player.snaps = 0;
+        player.prefires = 0;
+        player.spinTicks = 0;
+        updateActiveCheatStrip();
+        if (browserOpen) renderCheatBrowser();
+        if (cheatMenuOpen) renderCheatMenu();
+      }
       stamp.style.color = '#ff3c3c';
-      stamp.textContent = 'BANHAMMERED! (GUILTY)';
-      detail.textContent = `${res.targetName} was BANNED (${res.banVotes}-${res.innocentVotes}). Justice served!`;
+      stamp.textContent = 'CAUGHT! NO HAX FOR 2 ROUNDS';
+      detail.textContent = `${res.targetName} (${res.banVotes}-${res.innocentVotes}) can keep playing, but hacks are LOCKED for 2 rounds!`;
       cheatsEl.textContent = 'Detected cheats: ' + res.usedCheats.map(id => CHEAT_BY_ID[id]?.name || id).join(', ');
-      addChat('SYS', `[ADMIN] ${res.targetName} was BANNED for cheating! (${res.usedCheats.join(', ')})`, 'WARN');
-      if (res.accuserId === net.id || res.accuserId === 'local' || !res.accuserId) {
+      addChat('SYS', `[ADMIN] ${res.targetName} caught cheating! Hacks locked for 2 rounds.`, 'WARN');
+      if (isSelfAccuser || !res.accuserId) {
         addMoney(800, 'Cheater Caught Bounty');
       }
     } else {
+      // FALSE BAN (LEGIT): Accused plays normally! False accuser pays $1000 fine to accused!
       stamp.style.color = '#ffba26';
-      stamp.textContent = 'FALSE BAN! (LEGIT)';
-      detail.textContent = `OOPS! ${res.targetName} was 100% LEGIT! ${res.accuserName} fooled the server!`;
+      stamp.textContent = 'FALSE ACCUSATION! ($1000 FINE)';
+      detail.textContent = `${res.targetName} was 100% LEGIT and keeps playing! ${res.accuserName} pays $1000 to ${res.targetName}!`;
       cheatsEl.textContent = 'Detected cheats: NONE. Just pure skill (or luck).';
-      addChat('SYS', `[ADMIN] ${res.targetName} was FALSELY BANNED by ${res.accuserName}!`, 'WARN');
+      addChat('SYS', `[ADMIN] FALSE ACCUSATION! ${res.accuserName} fined $1000 → paid to ${res.targetName}!`, 'WARN');
+
+      if (isSelfAccuser) {
+        player.money = Math.max(0, player.money - 1000);
+        if ($('browser-money')) $('browser-money').textContent = `$${player.money}`;
+        addChat('WARN', `[FINE] -$1000 deducted for falsely accusing ${res.targetName}!`, 'WARN');
+      }
+      if (isSelfTarget) {
+        addMoney(1000, `False Accusation Compensation from ${res.accuserName}`);
+      }
     }
   } else {
     sound.playInnocent();
@@ -1493,14 +1934,16 @@ function renderScoreboard() {
   $('sb-room-lbl').textContent = `ROOM: ${roomId}`;
 
   const rows = [
-    { id: 'local', name: player.name + ' (YOU)', team: player.team, kills: player.kills, deaths: player.deaths, hs: player.headshots, banned: player.banned, isSelf: true },
+    { id: 'local', name: player.name + ' (YOU)', team: player.team, kills: player.kills, deaths: player.deaths, hs: player.headshots, hackBanRounds: player.hackBanRounds || 0, isSelf: true },
     ...Array.from(entities.values()).map(e => ({
-      id: e.id, name: e.name, team: e.team, kills: e.kills, deaths: e.deaths, hs: e.headshots, banned: e.banned, isSelf: false
+      id: e.id, name: e.name, team: e.team, kills: e.kills, deaths: e.deaths, hs: e.headshots, hackBanRounds: e.hackBanRounds || 0, isSelf: false
     }))
   ].sort((a, b) => (a.team === b.team ? b.kills - a.kills : (a.team === 'CT' ? -1 : 1)));
 
   for (const r of rows) {
     const hsPct = r.kills > 0 ? Math.round((r.hs / r.kills) * 100) : 0;
+    const statusTxt = r.hackBanRounds > 0 ? `NO HAX (${r.hackBanRounds}R)` : 'ACTIVE';
+    const statusCol = r.hackBanRounds > 0 ? '#ffba26' : '#8dff9b';
     const tr = document.createElement('tr');
     tr.innerHTML = `
       <td class="${r.team === 'CT' ? 'sb-team-ct' : 'sb-team-t'}">${r.team}</td>
@@ -1508,8 +1951,8 @@ function renderScoreboard() {
       <td>${r.kills}</td>
       <td>${r.deaths}</td>
       <td>${hsPct}%</td>
-      <td style="color:${r.banned ? '#ff3c3c' : '#8dff9b'};">${r.banned ? 'BANNED' : 'ACTIVE'}</td>
-      <td>${!r.isSelf && !r.banned ? `<button class="sb-accuse-btn" data-id="${r.id}">HACKUSATE</button>` : '—'}</td>
+      <td style="color:${statusCol};">${statusTxt}</td>
+      <td>${!r.isSelf ? `<button class="sb-accuse-btn" data-id="${r.id}">HACKUSATE</button>` : '—'}</td>
     `;
     tbody.appendChild(tr);
   }
@@ -1744,6 +2187,10 @@ window.addEventListener('keydown', (e) => {
   else if (e.key === '2') switchWeapon('awp');
   else if (e.key === '3') switchWeapon('deagle');
   else if (e.key === '4') switchWeapon('knife');
+  else if (e.key === '5') switchWeapon('he');
+  else if (e.key === '6') switchWeapon('flash');
+  else if (e.key === '7') switchWeapon('smoke');
+  else if (e.key === '8') switchWeapon('pyro');
 });
 
 window.addEventListener('keyup', (e) => { keys[e.code] = false; });
@@ -2053,6 +2500,7 @@ function launchMatch(settings = lobbySettings, roster = []) {
   matchOver = false;
   inLobby = false;
   player.banned = false;
+  player.hackBanRounds = 0;
   player.kills = 0;
   player.deaths = 0;
   player.headshots = 0;
@@ -2377,6 +2825,13 @@ net.on('round_event', (msg) => {
       matchOver = true;
       setTimeout(() => showMatchOver(d.winnerTeam), 2400);
     }
+  } else if (msg.event === 'grenade_throw') {
+    spawnGrenade(
+      new THREE.Vector3(d.ox, d.oy, d.oz),
+      new THREE.Vector3(d.vx, d.vy, d.vz),
+      d.ownerId, d.ownerName || 'Player', d.ownerTeam || 'T', d.grenadeType || 'he'
+    );
+    sound.playPinPull();
   } else if (msg.event === 'new_round') {
     roundNum = d.roundNum ?? roundNum;
     scoreCT = d.scoreCT ?? scoreCT;
@@ -2444,6 +2899,12 @@ function updateBots(dt) {
   for (const bot of entities.values()) {
     if (!bot.isBot || bot.banned || !bot.alive) continue;
 
+    // Skip firing if blinded by a flashbang!
+    if ((bot.flashTimer || 0) > 0) {
+      bot.flashTimer -= dt;
+      continue;
+    }
+
     // Auto-pickup dropped C4 for T bots
     if (bot.team === 'T' && bomb.state === 'dropped') {
       if (Math.hypot(bot.pos.x - bomb.pos.x, bot.pos.z - bomb.pos.z) < 2.0) {
@@ -2475,7 +2936,7 @@ function updateBots(dt) {
       if (d > 58 || d >= targetDist) continue;
       const dir = to.clone().divideScalar(d);
       const wallD = raycastMap(eye.x, eye.y, eye.z, dir.x, dir.y, dir.z, d);
-      if (wallD >= d - 0.5) {
+      if (wallD >= d - 0.5 && !isBlockedBySmoke(eye, c.pos)) {
         targetDist = d;
         target = { ...c, dir };
       }
@@ -3257,6 +3718,27 @@ function drawRadar() {
     ];
   };
 
+  // Active Pyro fire pools on radar
+  for (const f of activeFires) {
+    const [fx, fy] = worldToRadar(f.pos.x, f.pos.z);
+    ctx.fillStyle = (Math.floor(performance.now() / 160) % 2 === 0) ? 'rgba(255, 110, 20, 0.58)' : 'rgba(255, 180, 30, 0.5)';
+    ctx.beginPath();
+    ctx.arc(fx, fy, f.radius * zoom, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Active M18 Red Smoke clouds on radar
+  for (const s of activeSmokes) {
+    const [sx, sy] = worldToRadar(s.pos.x, s.pos.z);
+    ctx.fillStyle = 'rgba(205, 85, 82, 0.55)';
+    ctx.strokeStyle = 'rgba(255, 160, 155, 0.7)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.arc(sx, sy, s.radius * zoom, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+
   // Teammates (and enemies if Radar Hack is active!)
   for (const ent of entities.values()) {
     if (!ent.alive || ent.banned) continue;
@@ -3339,7 +3821,7 @@ function updateHUD() {
   $('radar-label').textContent = getCallout(player.pos);
   const w = WEAPONS[player.weapon];
   $('hud-wpn-name').textContent = w.name;
-  $('hud-ammo').textContent = w.id === 'knife' ? '∞' : (player.reloading > 0 ? 'RLD' : `${player.ammo[w.id]}/${player.reserve[w.id]}`);
+  $('hud-ammo').textContent = w.id === 'knife' ? '∞' : ((w.id === 'he' || w.id === 'flash' || w.id === 'smoke' || w.id === 'pyro') ? `${player.ammo[w.id] || 0}/1` : (player.reloading > 0 ? 'RLD' : `${player.ammo[w.id]}/${player.reserve[w.id]}`));
   document.querySelectorAll('.wpn-slot').forEach(el => {
     const owned = player.ownedWeapons.has(el.dataset.w);
     el.style.opacity = owned ? '1' : '0.38';
@@ -3385,6 +3867,18 @@ function loop(now) {
 
   animClock += dt;
   vfx.update(dt);
+  updateGrenades(dt);
+  updateSmokes(dt);
+  updateFires(dt);
+  if (flashBlindTimer > 0) {
+    flashBlindTimer = Math.max(0, flashBlindTimer - dt);
+    const ratio = flashBlindTimer / Math.max(0.5, flashMaxDur);
+    // Stay fully blind for first ~55% then fade smoothly out!
+    const alpha = Math.min(1, ratio * 1.85);
+    $('flashbang-overlay').style.opacity = String(alpha);
+  } else {
+    $('flashbang-overlay').style.opacity = '0';
+  }
 
   if (!trialActive) {
     updateRoundAndBomb(dt);

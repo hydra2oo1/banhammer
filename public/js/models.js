@@ -171,6 +171,219 @@ export function buildWeaponProp(THREE, weaponId) {
     tip.rotation.z = Math.PI / 4;
     tip.position.set(0, 0.014, -0.345);
     g.add(handle, pommel, guard, blade, fuller, tip);
+  } else if (weaponId === 'he') {
+    // Classic M67 Spherical Fragmentation Hand Grenade (matches user's uploaded reference!)
+    const oliveMat = new THREE.MeshStandardMaterial({ color: 0x4f5a38, roughness: 0.62, metalness: 0.14 });
+    const seamMat = new THREE.MeshStandardMaterial({ color: 0x3b4328, roughness: 0.72, metalness: 0.12 });
+    const fuseMat = new THREE.MeshStandardMaterial({ color: 0x484d52, roughness: 0.36, metalness: 0.85, envMapIntensity: 1.3 });
+    const spoonMat = new THREE.MeshStandardMaterial({ color: 0x767456, roughness: 0.48, metalness: 0.45 });
+    const ringMat = new THREE.MeshStandardMaterial({ color: 0xc8ced4, roughness: 0.25, metalness: 0.94, envMapIntensity: 1.4 });
+
+    const body = new THREE.Mesh(new THREE.SphereGeometry(0.088, 18, 14), oliveMat);
+    const seam = new THREE.Mesh(new THREE.TorusGeometry(0.088, 0.0045, 6, 20), seamMat);
+    seam.rotation.x = Math.PI / 2;
+
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.029, 0.033, 0.042, 12), oliveMat);
+    neck.position.set(0, 0.082, 0);
+
+    const fuse = new THREE.Mesh(new THREE.BoxGeometry(0.046, 0.052, 0.068), fuseMat);
+    fuse.position.set(0, 0.122, -0.008);
+
+    const strikerCap = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.024, 8), fuseMat);
+    strikerCap.rotation.z = Math.PI / 2;
+    strikerCap.position.set(0, 0.142, -0.042);
+
+    // Safety lever / spoon curving down the side
+    const spoonTop = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.012, 0.082), spoonMat);
+    spoonTop.position.set(0, 0.15, 0.005);
+    const spoonAng = new THREE.Mesh(new THREE.BoxGeometry(0.046, 0.065, 0.014), spoonMat);
+    spoonAng.position.set(0, 0.122, 0.056);
+    spoonAng.rotation.x = -0.32;
+    const spoonTail = new THREE.Mesh(new THREE.BoxGeometry(0.046, 0.115, 0.013), spoonMat);
+    spoonTail.position.set(0, 0.036, 0.086);
+    spoonTail.rotation.x = 0.06;
+
+    // Bright silver pull ring + pin
+    const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, 0.064, 6), ringMat);
+    pin.rotation.z = Math.PI / 2;
+    pin.position.set(0.008, 0.125, -0.012);
+    const pullRing = new THREE.Mesh(new THREE.TorusGeometry(0.036, 0.0045, 8, 18), ringMat);
+    pullRing.rotation.y = Math.PI / 2;
+    pullRing.position.set(0.035, 0.095, -0.012);
+    pullRing.rotation.x = 0.18;
+
+    parts.bolt = pullRing; // allows pin-pull animation!
+    g.add(body, seam, neck, fuse, strikerCap, spoonTop, spoonAng, spoonTail, pin, pullRing);
+  } else if (weaponId === 'flash') {
+    // Classic M-84 Flashbang / Stun Grenade (matches user's uploaded reference!)
+    const oliveMat = new THREE.MeshStandardMaterial({ color: 0x4b5344, roughness: 0.56, metalness: 0.22 });
+    const hexMat = new THREE.MeshStandardMaterial({ color: 0x464d40, roughness: 0.48, metalness: 0.32 });
+    const creamMat = new THREE.MeshStandardMaterial({ color: 0xf0edd2, roughness: 0.65, metalness: 0.04 });
+    const holeMat = new THREE.MeshBasicMaterial({ color: 0x161210 });
+    const copperMat = new THREE.MeshStandardMaterial({ color: 0xa66242, roughness: 0.45, metalness: 0.5 });
+    const redCoreMat = new THREE.MeshStandardMaterial({ color: 0x8a2024, roughness: 0.5 });
+    const ringMat = new THREE.MeshStandardMaterial({ color: 0x1f2224, roughness: 0.35, metalness: 0.85 });
+
+    // Hexagonal bottom cap & top collar
+    const botCap = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.056, 0.046, 6), hexMat);
+    botCap.position.set(0, -0.095, 0);
+    const topCap = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.058, 0.044, 6), hexMat);
+    topCap.position.set(0, 0.088, 0);
+
+    // Main perforated olive body + cream center band
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.044, 0.145, 16), oliveMat);
+    body.position.set(0, -0.002, 0);
+    const band = new THREE.Mesh(new THREE.CylinderGeometry(0.0452, 0.0452, 0.046, 16), creamMat);
+    band.position.set(0, 0.002, 0);
+
+    // 3 rows of vent ports showing copper/red charge core inside!
+    const holeGeo = new THREE.CylinderGeometry(0.011, 0.011, 0.008, 10);
+    for (const [ry, rMat] of [[0.042, copperMat], [0.002, copperMat], [-0.038, redCoreMat]]) {
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        const h = new THREE.Mesh(holeGeo, i % 2 === 0 ? rMat : holeMat);
+        h.rotation.z = Math.PI / 2;
+        h.rotation.y = -a;
+        h.position.set(Math.cos(a) * 0.043, ry, Math.sin(a) * 0.043);
+        g.add(h);
+      }
+    }
+
+    // Top fuse neck, striker housing, spoon & black pull ring
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.028, 0.03, 12), hexMat);
+    neck.position.set(0, 0.122, 0);
+    const fuse = new THREE.Mesh(new THREE.BoxGeometry(0.038, 0.042, 0.056), oliveMat);
+    fuse.position.set(0, 0.15, -0.004);
+    const spoonTop = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.01, 0.068), oliveMat);
+    spoonTop.position.set(0, 0.172, 0.008);
+    const spoonSide = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.175, 0.011), oliveMat);
+    spoonSide.position.set(0, 0.088, 0.062);
+    spoonSide.rotation.x = 0.08;
+    const pullRing = new THREE.Mesh(new THREE.TorusGeometry(0.03, 0.004, 8, 16), ringMat);
+    pullRing.rotation.y = Math.PI / 2;
+    pullRing.position.set(0.028, 0.145, 0.01);
+
+    parts.bolt = pullRing;
+    g.add(botCap, topCap, body, band, neck, fuse, spoonTop, spoonSide, pullRing);
+  } else if (weaponId === 'smoke') {
+    // Classic M18 SMOKE RED Canister Grenade (matches user's uploaded reference!)
+    const lc = document.createElement('canvas');
+    lc.width = 256; lc.height = 256;
+    const lctx = lc.getContext('2d');
+    lctx.fillStyle = '#3d4a2f';
+    lctx.fillRect(0, 0, 256, 256);
+    // Subtle steel grime
+    for (let i = 0; i < 600; i++) {
+      lctx.fillStyle = i % 2 === 0 ? 'rgba(20,25,15,0.14)' : 'rgba(130,145,105,0.08)';
+      lctx.fillRect((i * 73) % 256, (i * 41) % 256, 2, 2);
+    }
+    // Crisp white stripe band
+    lctx.fillStyle = '#e8ebe6';
+    lctx.fillRect(0, 178, 256, 14);
+    // Stencil lettering
+    lctx.fillStyle = '#eef1ec';
+    lctx.font = 'bold 28px Arial, sans-serif';
+    lctx.textAlign = 'center';
+    lctx.fillText('M18', 128, 76);
+    lctx.font = 'bold 24px Arial, sans-serif';
+    lctx.fillText('SMOKE', 128, 114);
+    lctx.fillText('RED', 128, 152);
+    lctx.font = 'bold 16px Courier New, monospace';
+    lctx.fillText('PB-67G045-01', 128, 214);
+    const labelTex = new THREE.CanvasTexture(lc);
+    labelTex.colorSpace = THREE.SRGBColorSpace;
+
+    const canMat = new THREE.MeshStandardMaterial({ map: labelTex, roughness: 0.58, metalness: 0.28 });
+    const rimMat = new THREE.MeshStandardMaterial({ color: 0x3b4430, roughness: 0.45, metalness: 0.48 });
+    const fuseMat = new THREE.MeshStandardMaterial({ color: 0x5c6870, roughness: 0.36, metalness: 0.82, envMapIntensity: 1.25 });
+
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.056, 0.215, 20), canMat);
+    body.rotation.y = Math.PI * 0.5;
+    const topRim = new THREE.Mesh(new THREE.TorusGeometry(0.056, 0.0055, 8, 22), rimMat);
+    topRim.rotation.x = Math.PI / 2;
+    topRim.position.y = 0.106;
+    const botRim = topRim.clone();
+    botRim.position.y = -0.106;
+
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(0.028, 10, 8), fuseMat);
+    dome.position.set(0, 0.114, 0);
+    const fuse = new THREE.Mesh(new THREE.BoxGeometry(0.038, 0.044, 0.072), fuseMat);
+    fuse.position.set(0, 0.136, -0.006);
+    const spoonTop = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.011, 0.078), fuseMat);
+    spoonTop.position.set(0, 0.158, 0.0);
+    const spoonAng = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.045, 0.012), fuseMat);
+    spoonAng.position.set(0, 0.136, -0.05);
+    spoonAng.rotation.x = 0.55;
+    const spoonSide = new THREE.Mesh(new THREE.BoxGeometry(0.038, 0.15, 0.011), fuseMat);
+    spoonSide.position.set(0, 0.052, -0.068);
+
+    const pullRing = new THREE.Mesh(new THREE.TorusGeometry(0.026, 0.004, 8, 14), fuseMat);
+    pullRing.rotation.y = Math.PI / 2;
+    pullRing.position.set(0.026, 0.132, -0.006);
+
+    parts.bolt = pullRing;
+    g.add(body, topRim, botRim, dome, fuse, spoonTop, spoonAng, spoonSide, pullRing);
+  } else if (weaponId === 'pyro') {
+    // Sleek Glass-Globe Pyro / Incendiary Grenade (matches user's uploaded reference!)
+    const glassMat = new THREE.MeshPhysicalMaterial({
+      color: 0xdff5f7, roughness: 0.08, metalness: 0.05,
+      transparent: true, opacity: 0.42, clearcoat: 1.0, envMapIntensity: 1.6, depthWrite: false
+    });
+    const fuelMat = new THREE.MeshStandardMaterial({
+      color: 0x6eaeb3, roughness: 0.18, metalness: 0.1,
+      transparent: true, opacity: 0.65
+    });
+    const chromeMat = new THREE.MeshStandardMaterial({ color: 0xcfd6dc, roughness: 0.24, metalness: 0.92, envMapIntensity: 1.45 });
+    const blackCapMat = new THREE.MeshStandardMaterial({ color: 0x1e2024, roughness: 0.55, metalness: 0.25 });
+    const accentMat = new THREE.MeshBasicMaterial({ color: 0xffb326 });
+
+    // Outer glass sphere + inner liquid fuel half-sphere + central steel tube
+    const glassGlobe = new THREE.Mesh(new THREE.SphereGeometry(0.088, 20, 16), glassMat);
+    const fuelCore = new THREE.Mesh(new THREE.SphereGeometry(0.076, 16, 12, 0, Math.PI * 2, Math.PI * 0.42, Math.PI * 0.58), fuelMat);
+    const dipTube = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.15, 8), chromeMat);
+    dipTube.position.set(0, 0.01, 0);
+
+    // Chrome base collar + burner igniter nozzle
+    const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.056, 0.022, 16), chromeMat);
+    collar.position.set(0, 0.082, 0);
+    const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.032, 0.052, 14), chromeMat);
+    nozzle.position.set(0, 0.114, 0);
+
+    // Flip-open black cap tilted back-left with yellow side oval
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.034, 0.052, 14), blackCapMat);
+    cap.position.set(-0.052, 0.132, 0.012);
+    cap.rotation.z = 0.65;
+    const capDot = new THREE.Mesh(new THREE.CircleGeometry(0.014, 10), accentMat);
+    capDot.position.set(-0.072, 0.136, 0.034);
+    capDot.rotation.y = -0.5;
+
+    // Silver pull ring + black circular flame medallion tag!
+    const pullRing = new THREE.Mesh(new THREE.TorusGeometry(0.028, 0.0038, 8, 16), chromeMat);
+    pullRing.position.set(0, 0.078, -0.076);
+    const fc = document.createElement('canvas');
+    fc.width = 128; fc.height = 128;
+    const fctx = fc.getContext('2d');
+    fctx.fillStyle = '#1b1d20';
+    fctx.beginPath(); fctx.arc(64, 64, 60, 0, Math.PI * 2); fctx.fill();
+    fctx.strokeStyle = '#ffbb2e'; fctx.lineWidth = 6;
+    fctx.beginPath(); fctx.arc(64, 64, 54, 0, Math.PI * 2); fctx.stroke();
+    // Yellow flame emblem
+    fctx.fillStyle = '#ffbb2e';
+    fctx.beginPath();
+    fctx.moveTo(64, 22);
+    fctx.quadraticCurveTo(96, 56, 86, 84);
+    fctx.quadraticCurveTo(78, 102, 64, 102);
+    fctx.quadraticCurveTo(44, 100, 42, 78);
+    fctx.quadraticCurveTo(42, 54, 64, 22);
+    fctx.fill();
+    const tagTex = new THREE.CanvasTexture(fc);
+    tagTex.colorSpace = THREE.SRGBColorSpace;
+    const tagMat = new THREE.MeshStandardMaterial({ map: tagTex, roughness: 0.45, metalness: 0.2, side: THREE.DoubleSide });
+    const tag = new THREE.Mesh(new THREE.CircleGeometry(0.04, 18), tagMat);
+    tag.position.set(-0.006, 0.026, -0.082);
+
+    parts.bolt = pullRing;
+    g.add(fuelCore, dipTube, glassGlobe, collar, nozzle, cap, capDot, pullRing, tag);
   } else {
     // Iconic Multi-Part AK-47
     const buttPlate = new THREE.Mesh(new THREE.BoxGeometry(0.072, 0.125, 0.024), rubber);
@@ -278,7 +491,11 @@ export function createViewmodels(THREE) {
     ak47: buildWeaponProp(THREE, 'ak47'),
     awp: buildWeaponProp(THREE, 'awp'),
     deagle: buildWeaponProp(THREE, 'deagle'),
-    knife: buildWeaponProp(THREE, 'knife')
+    knife: buildWeaponProp(THREE, 'knife'),
+    he: buildWeaponProp(THREE, 'he'),
+    flash: buildWeaponProp(THREE, 'flash'),
+    smoke: buildWeaponProp(THREE, 'smoke'),
+    pyro: buildWeaponProp(THREE, 'pyro')
   };
 
   Object.values(weapons).forEach(w => { w.visible = false; root.add(w); });
@@ -303,7 +520,7 @@ export function createViewmodels(THREE) {
       } else if (id === 'deagle') {
         muzzle.position.set(0, 0.045, -0.22);
         baseLPos.x = -0.03; baseLPos.y = -0.09; baseLPos.z = 0.08;
-      } else if (id === 'knife') {
+      } else if (id === 'knife' || id === 'he' || id === 'flash' || id === 'smoke' || id === 'pyro') {
         muzzle.position.set(0, 0, -0.35);
         lHandGroup.visible = false;
         return;

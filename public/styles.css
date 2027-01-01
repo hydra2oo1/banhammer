@@ -783,6 +783,15 @@ html, body {
   transition: opacity 0.12s;
 }
 
+#flashbang-overlay {
+  position: fixed;
+  inset: 0;
+  background: #ffffff;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 15;
+}
+
 #lock-banner {
   position: fixed;
   top: 66px;

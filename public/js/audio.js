@@ -480,6 +480,126 @@ class SoundEngine {
       src.stop(now + delay + 0.08);
     });
   }
+
+  playPinPull() {
+    if (this.muted) return;
+    const ctx = this.ensure();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(1400, now);
+    osc.frequency.exponentialRampToValueAtTime(2400, now + 0.06);
+    gain.gain.setValueAtTime(0.11, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+    osc.connect(gain).connect(this.bus('sfx'));
+    osc.start(now);
+    osc.stop(now + 0.09);
+  }
+
+  playGrenadeBounce() {
+    if (this.muted) return;
+    const ctx = this.ensure();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(520 + Math.random() * 140, now);
+    osc.frequency.exponentialRampToValueAtTime(190, now + 0.055);
+    gain.gain.setValueAtTime(0.1, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+    osc.connect(gain).connect(this.bus('env'));
+    osc.start(now);
+    osc.stop(now + 0.07);
+  }
+
+  playFlashbang(intensity = 1.0) {
+    if (this.muted) return;
+    const ctx = this.ensure();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    // Sharp percussive pop
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'highpass';
+    filter.frequency.setValueAtTime(900, now);
+    const nGain = ctx.createGain();
+    nGain.gain.setValueAtTime(0.62 * Math.max(0.25, intensity), now);
+    nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+    src.connect(filter).connect(nGain).connect(this.bus('sfx'));
+    src.start(now);
+    src.stop(now + 0.28);
+
+    // Classic CS ear-ring tone (scales with how directly you stared at it!)
+    if (intensity > 0.2) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(3400, now);
+      const dur = 1.2 + intensity * 1.8;
+      gain.gain.setValueAtTime(0.09 * intensity, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+      osc.connect(gain).connect(this.bus('sfx'));
+      osc.start(now);
+      osc.stop(now + dur + 0.05);
+    }
+  }
+
+  playSmokePop() {
+    if (this.muted) return;
+    const ctx = this.ensure();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    // Pressurized hiss burst matching M18 smoke canister ignition
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(1600, now);
+    filter.frequency.exponentialRampToValueAtTime(650, now + 0.9);
+    filter.Q.setValueAtTime(0.8, now);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.24, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.95);
+    src.connect(filter).connect(gain).connect(this.bus('env'));
+    src.start(now);
+    src.stop(now + 0.98);
+  }
+
+  playPyroIgnite() {
+    if (this.muted) return;
+    const ctx = this.ensure();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    // Quick glass shatter pop
+    const crack = ctx.createOscillator();
+    const cGain = ctx.createGain();
+    crack.type = 'triangle';
+    crack.frequency.setValueAtTime(2200, now);
+    crack.frequency.exponentialRampToValueAtTime(620, now + 0.08);
+    cGain.gain.setValueAtTime(0.18, now);
+    cGain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+    crack.connect(cGain).connect(this.bus('sfx'));
+    crack.start(now);
+    crack.stop(now + 0.1);
+
+    // Warm whoosh ignition roar
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(2400, now);
+    filter.frequency.exponentialRampToValueAtTime(320, now + 0.72);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.45, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.78);
+    src.connect(filter).connect(gain).connect(this.bus('env'));
+    src.start(now);
+    src.stop(now + 0.8);
+  }
 }
 
 export const sound = new SoundEngine();
