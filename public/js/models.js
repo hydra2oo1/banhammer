@@ -525,24 +525,163 @@ export function buildWeaponProp(THREE, weaponId) {
       breakHinge
     );
   } else if (weaponId === 'knife') {
-    // Tactical bayonet / combat knife
-    const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.026, 0.17, 10), rubber);
+    // Ornate Bat-Wing Fantasy Dagger (silver diamond blade, pewter bat-wing guard, jade-green hilt & filigree pommel!)
+    const silverBlade = new THREE.MeshStandardMaterial({ color: 0xe6edf4, roughness: 0.14, metalness: 0.96, envMapIntensity: 1.65 });
+    const edgeShade = new THREE.MeshStandardMaterial({ color: 0x9aa4b0, roughness: 0.24, metalness: 0.92, envMapIntensity: 1.35 });
+    const emeraldFuller = new THREE.MeshStandardMaterial({ color: 0x4b9e56, roughness: 0.3, metalness: 0.55, emissive: 0x16381c, emissiveIntensity: 0.45 });
+
+    // Procedural marbled olive/jade-green handle texture
+    const hc = document.createElement('canvas');
+    hc.width = 128; hc.height = 128;
+    const hctx = hc.getContext('2d');
+    const hGrad = hctx.createLinearGradient(0, 0, 128, 128);
+    hGrad.addColorStop(0, '#495836');
+    hGrad.addColorStop(0.45, '#5f6f44');
+    hGrad.addColorStop(1, '#3b4829');
+    hctx.fillStyle = hGrad;
+    hctx.fillRect(0, 0, 128, 128);
+    for (let i = 0; i < 18; i++) {
+      hctx.strokeStyle = i % 2 === 0 ? 'rgba(130, 152, 92, 0.28)' : 'rgba(30, 38, 20, 0.25)';
+      hctx.lineWidth = 2 + (i % 3);
+      hctx.beginPath();
+      const y = (i / 18) * 128;
+      hctx.moveTo(0, y);
+      hctx.bezierCurveTo(42, y + Math.sin(i) * 14, 86, y - Math.cos(i) * 14, 128, y + 6);
+      hctx.stroke();
+    }
+    const handleTex = new THREE.CanvasTexture(hc);
+    handleTex.colorSpace = THREE.SRGBColorSpace;
+    const jadeHandle = new THREE.MeshStandardMaterial({ map: handleTex, roughness: 0.48, metalness: 0.08, envMapIntensity: 0.85 });
+
+    // Procedural antique dark-slate pewter filigree texture (for guard & pommel)
+    const fc = document.createElement('canvas');
+    fc.width = 128; fc.height = 128;
+    const fctx = fc.getContext('2d');
+    fctx.fillStyle = '#2d3742';
+    fctx.fillRect(0, 0, 128, 128);
+    fctx.strokeStyle = '#5d6b7a';
+    fctx.lineWidth = 3;
+    for (let i = 0; i < 10; i++) {
+      fctx.beginPath();
+      fctx.arc((i * 37) % 128, (i * 29) % 128, 10 + (i % 4) * 5, 0, Math.PI * 1.6);
+      fctx.stroke();
+    }
+    const filTex = new THREE.CanvasTexture(fc);
+    filTex.colorSpace = THREE.SRGBColorSpace;
+    const pewterMat = new THREE.MeshStandardMaterial({
+      map: filTex,
+      bumpMap: filTex,
+      bumpScale: 0.008,
+      color: 0x3b4652,
+      roughness: 0.42,
+      metalness: 0.78,
+      envMapIntensity: 1.25
+    });
+
+    // Tapered swollen jade-green sculpted hilt (LatheGeometry along Y, rotated to Z)
+    const hiltProfile = [
+      new THREE.Vector2(0.017, -0.095),
+      new THREE.Vector2(0.022, -0.06),
+      new THREE.Vector2(0.027, 0.0),
+      new THREE.Vector2(0.024, 0.06),
+      new THREE.Vector2(0.019, 0.095)
+    ];
+    const handle = new THREE.Mesh(new THREE.LatheGeometry(hiltProfile, 16), jadeHandle);
     handle.rotation.x = Math.PI / 2;
-    handle.position.set(0, 0, 0.04);
-    const pommel = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.024, 0.026, 10), brass);
-    pommel.rotation.x = Math.PI / 2;
-    pommel.position.set(0, 0, 0.13);
-    const guard = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.022, 0.022), brass);
-    guard.position.set(0, 0.008, -0.048);
-    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.052, 0.25), chrome);
-    blade.position.set(0, 0.014, -0.18);
-    const fuller = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.014, 0.17), gunMetal);
-    fuller.position.set(0, 0.022, -0.16);
-    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.028, 0.095, 4), chrome);
-    tip.rotation.x = -Math.PI / 2;
-    tip.rotation.z = Math.PI / 4;
-    tip.position.set(0, 0.014, -0.345);
-    g.add(handle, pommel, guard, blade, fuller, tip);
+    handle.position.set(0, 0, 0.052);
+
+    // Ornate pewter collar + sculpted skull/crown pommel at base of grip
+    const pommelCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.023, 0.021, 0.036, 14), pewterMat);
+    pommelCollar.rotation.x = Math.PI / 2;
+    pommelCollar.position.set(0, 0, 0.145);
+    const pommelKnob = new THREE.Mesh(new THREE.DodecahedronGeometry(0.026, 1), pewterMat);
+    pommelKnob.scale.set(1.0, 0.96, 1.15);
+    pommelKnob.position.set(0, 0, 0.172);
+    // Tiny sculpted filigree crown bumps around pommel
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      const bead = new THREE.Mesh(new THREE.SphereGeometry(0.0085, 8, 8), pewterMat);
+      bead.position.set(Math.cos(a) * 0.02, Math.sin(a) * 0.02, 0.176);
+      g.add(bead);
+    }
+
+    // Iconic Scalloped Bat-Wing Crossguard (extruded symmetric silhouette in XY, oriented vertically/tilted for 1P view!)
+    const wingShape = new THREE.Shape();
+    wingShape.moveTo(0, 0.026);
+    // Right wing upper curve sweeping forward-outward
+    wingShape.quadraticCurveTo(0.035, 0.034, 0.058, 0.068);
+    wingShape.quadraticCurveTo(0.072, 0.05, 0.088, 0.058);
+    wingShape.quadraticCurveTo(0.095, 0.032, 0.118, 0.026);
+    // Right wing lower scalloped edge
+    wingShape.quadraticCurveTo(0.086, 0.008, 0.078, -0.02);
+    wingShape.quadraticCurveTo(0.052, -0.004, 0.032, -0.028);
+    wingShape.quadraticCurveTo(0.015, -0.018, 0, -0.024);
+    // Mirror left wing
+    wingShape.quadraticCurveTo(-0.015, -0.018, -0.032, -0.028);
+    wingShape.quadraticCurveTo(-0.052, -0.004, -0.078, -0.02);
+    wingShape.quadraticCurveTo(-0.086, 0.008, -0.118, 0.026);
+    wingShape.quadraticCurveTo(-0.095, 0.032, -0.088, 0.058);
+    wingShape.quadraticCurveTo(-0.072, 0.05, -0.058, 0.068);
+    wingShape.quadraticCurveTo(-0.035, 0.034, 0, 0.026);
+
+    const guardGeo = new THREE.ExtrudeGeometry(wingShape, {
+      depth: 0.016,
+      bevelEnabled: true,
+      bevelThickness: 0.004,
+      bevelSize: 0.0035,
+      bevelSegments: 2
+    });
+    guardGeo.center();
+    const guard = new THREE.Mesh(guardGeo, pewterMat);
+    guard.position.set(0, 0.012, -0.045);
+
+    // Subtle embossed raised ribs across each bat wing
+    for (const side of [-1, 1]) {
+      const rib1 = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.005, 0.026), gunMetal);
+      rib1.position.set(side * 0.048, 0.018, -0.045);
+      rib1.rotation.z = side * 0.45;
+      const rib2 = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.004, 0.024), gunMetal);
+      rib2.position.set(side * 0.058, -0.002, -0.045);
+      rib2.rotation.z = side * 0.1;
+      g.add(rib1, rib2);
+    }
+
+    // Flat notched ricasso at base of blade
+    const ricasso = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.012, 0.052), silverBlade);
+    ricasso.position.set(0, 0.008, -0.078);
+
+    // Sleek Double-Edged Diamond Spear-Point Blade (wide in X so bat-wing + blade silhouette reads clearly!)
+    const bladeShape = new THREE.Shape();
+    bladeShape.moveTo(-0.022, 0);
+    bladeShape.lineTo(0.022, 0);
+    bladeShape.lineTo(0.016, 0.145);
+    bladeShape.lineTo(0, 0.305);
+    bladeShape.lineTo(-0.016, 0.145);
+    bladeShape.closePath();
+
+    const bladeGeo = new THREE.ExtrudeGeometry(bladeShape, {
+      depth: 0.004,
+      bevelEnabled: true,
+      bevelThickness: 0.0055,
+      bevelSize: 0.002,
+      bevelSegments: 2
+    });
+    const blade = new THREE.Mesh(bladeGeo, silverBlade);
+    blade.rotation.x = -Math.PI / 2;
+    blade.position.set(0, 0.006, -0.095);
+
+    // Subtle darkened outer bevel ridge for crisp steel contrast
+    const bevelEdge = new THREE.Mesh(new THREE.ConeGeometry(0.025, 0.31, 4), edgeShade);
+    bevelEdge.rotation.x = -Math.PI / 2;
+    bevelEdge.scale.set(1.0, 1.0, 0.24);
+    bevelEdge.position.set(0, 0.008, -0.25);
+
+    // Thin bright emerald-green fuller reflection down the center spine
+    const fuller = new THREE.Mesh(new THREE.BoxGeometry(0.0055, 0.0165, 0.235), emeraldFuller);
+    fuller.position.set(0, 0.008, -0.21);
+
+    // Tilt slightly for a fierce, heroic first-person dagger showcase pose!
+    g.add(handle, pommelCollar, pommelKnob, guard, ricasso, blade, bevelEdge, fuller);
   } else if (weaponId === 'he') {
     // Sleek matte-black & brushed-silver Frag Grenade with yellow explosion medallion (matches uploaded reference!)
     const bodyMat = new THREE.MeshStandardMaterial({ color: 0x26292e, roughness: 0.72, metalness: 0.22 });
