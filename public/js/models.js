@@ -278,29 +278,158 @@ function buildKnifeSkinMesh(THREE, skinId, mats) {
     eraser.position.set(0, 0.005, 0.198);
     g.add(shaft, cone, tip, ferrule, eraser);
   } else if (skinId === 'bone') {
-    // Curved weathered ivory fang blade, twine wrap, carved dark wood handle w/ hooked pommel!
-    const boneMat = new THREE.MeshStandardMaterial({ color: 0xd9d2be, roughness: 0.68, metalness: 0.04 });
-    const brownMat = new THREE.MeshStandardMaterial({ color: 0x5c3a24, roughness: 0.8 });
-    const twineMat = new THREE.MeshStandardMaterial({ color: 0x3b2a1d, roughness: 0.95 });
-    const handle = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.038, 0.185), brownMat);
-    handle.position.set(0, -0.006, 0.055);
-    handle.rotation.x = -0.14;
-    const hook = new THREE.Mesh(new THREE.TorusGeometry(0.032, 0.012, 8, 16, Math.PI * 1.45), brownMat);
-    hook.rotation.y = Math.PI / 2;
-    hook.rotation.z = 0.55;
-    hook.position.set(0, -0.025, 0.155);
-    for (let i = 0; i < 4; i++) {
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.024, 0.0045, 6, 12), twineMat);
-      ring.position.set(0, 0.002, -0.022 - i * 0.009);
+    // Redesigned Curved Ivory Bone Fang w/ weathered amber-to-ivory tusk, braided twine & carved C-hook wood handle!
+    // 1. Weathered Bone Tusk gradient + porous lengthwise grain & bump map
+    const bc = document.createElement('canvas');
+    bc.width = 128; bc.height = 256;
+    const bctx = bc.getContext('2d');
+    const bGrad = bctx.createLinearGradient(0, 0, 0, 256);
+    bGrad.addColorStop(0.0, '#7a452d');  // warm russet-brown bone root
+    bGrad.addColorStop(0.28, '#965c3e');
+    bGrad.addColorStop(0.38, '#b5a28c'); // calcified mottled transition
+    bGrad.addColorStop(0.55, '#dcd3c0'); // aged pale ivory
+    bGrad.addColorStop(1.0, '#ece6d8');  // bright worn tusk tip
+    bctx.fillStyle = bGrad;
+    bctx.fillRect(0, 0, 128, 256);
+    for (let i = 0; i < 42; i++) {
+      bctx.strokeStyle = i % 2 === 0 ? 'rgba(65,42,26,0.22)' : 'rgba(255,250,235,0.2)';
+      bctx.lineWidth = 1 + (i % 2);
+      const sx = (i * 19) % 128;
+      bctx.beginPath();
+      bctx.moveTo(sx, 0);
+      bctx.bezierCurveTo(sx + Math.sin(i) * 5, 85, sx - Math.cos(i) * 5, 170, sx + Math.sin(i * 2) * 3, 256);
+      bctx.stroke();
+    }
+    const boneTex = new THREE.CanvasTexture(bc);
+    boneTex.colorSpace = THREE.SRGBColorSpace;
+    const boneMat = new THREE.MeshStandardMaterial({
+      map: boneTex,
+      bumpMap: boneTex,
+      bumpScale: 0.0045,
+      roughness: 0.62,
+      metalness: 0.03,
+      envMapIntensity: 0.75
+    });
+
+    // 2. Tribal carved dark-walnut wood texture + bump map
+    const wc = document.createElement('canvas');
+    wc.width = 128; wc.height = 256;
+    const wctx = wc.getContext('2d');
+    wctx.fillStyle = '#533522';
+    wctx.fillRect(0, 0, 128, 256);
+    wctx.strokeStyle = '#2c190e';
+    wctx.lineWidth = 3;
+    wctx.strokeRect(10, 18, 108, 220);
+    // Tribal spiral & diamond motifs matching the photo's carved handle panel
+    wctx.strokeStyle = '#734b31';
+    wctx.lineWidth = 2.5;
+    for (const cy of [62, 130, 198]) {
+      wctx.beginPath();
+      wctx.arc(64, cy, 24, 0, Math.PI * 1.65);
+      wctx.stroke();
+      wctx.beginPath();
+      wctx.arc(64, cy, 13, 0.5, Math.PI * 2);
+      wctx.stroke();
+    }
+    wctx.strokeStyle = '#382214';
+    wctx.lineWidth = 2;
+    wctx.beginPath(); wctx.moveTo(20, 96); wctx.lineTo(108, 96); wctx.stroke();
+    wctx.beginPath(); wctx.moveTo(20, 164); wctx.lineTo(108, 164); wctx.stroke();
+    const woodTex = new THREE.CanvasTexture(wc);
+    woodTex.colorSpace = THREE.SRGBColorSpace;
+    const woodCarvedMat = new THREE.MeshStandardMaterial({
+      map: woodTex,
+      bumpMap: woodTex,
+      bumpScale: 0.008,
+      color: 0x624029,
+      roughness: 0.78,
+      metalness: 0.04
+    });
+    const twineMat = new THREE.MeshStandardMaterial({ color: 0x3a281a, roughness: 0.96 });
+
+    // 3. Smooth lofted curved ivory tusk BufferGeometry (continuous organic horn bend!)
+    const segU = 18;
+    const segV = 14;
+    const positions = [];
+    const uvs = [];
+    const indices = [];
+    for (let i = 0; i <= segU; i++) {
+      const t = i / segU; // 0 = base at twine wrap, 1 = sharp curved tip
+      // Centerline curves gracefully forward (-Z) and upward (+Y)
+      const cz = -0.045 - t * 0.305;
+      const cy = 0.004 + t * t * 0.056;
+      const rx = 0.0255 * Math.pow(1 - t, 0.78) * (1 + Math.sin(t * Math.PI) * 0.14);
+      const ry = 0.029 * Math.pow(1 - t, 0.72) * (1 + Math.sin(t * Math.PI) * 0.12);
+      // Local tangent slope for clean cross-section tilt
+      const slopeY = 2 * t * 0.056 / 0.305;
+      const tilt = Math.atan(slopeY);
+      const cosT = Math.cos(tilt), sinT = Math.sin(tilt);
+      for (let j = 0; j <= segV; j++) {
+        const a = (j / segV) * Math.PI * 2;
+        const lx = Math.cos(a) * rx;
+        const ly = Math.sin(a) * ry;
+        const wx = lx;
+        const wy = cy + ly * cosT;
+        const wz = cz + ly * sinT;
+        positions.push(wx, wy, wz);
+        uvs.push(j / segV, t);
+      }
+    }
+    for (let i = 0; i < segU; i++) {
+      for (let j = 0; j < segV; j++) {
+        const a = i * (segV + 1) + j;
+        const b = a + segV + 1;
+        indices.push(a, b, a + 1);
+        indices.push(b, b + 1, a + 1);
+      }
+    }
+    const tuskGeo = new THREE.BufferGeometry();
+    tuskGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    tuskGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    tuskGeo.setIndex(indices);
+    tuskGeo.computeVertexNormals();
+    const tusk = new THREE.Mesh(tuskGeo, boneMat);
+
+    // 4. Tightly stacked braided hemp twine collar (5 twisted cord rings)
+    for (let i = 0; i < 5; i++) {
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.027 - Math.abs(i - 2) * 0.001, 0.0048, 7, 16), twineMat);
+      ring.position.set(0, 0.003, -0.022 - i * 0.0082);
       g.add(ring);
     }
-    const baseCone = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.029, 0.09, 12), brownMat);
-    baseCone.rotation.x = -Math.PI / 2 + 0.12;
-    baseCone.position.set(0, 0.008, -0.088);
-    const fang = new THREE.Mesh(new THREE.ConeGeometry(0.025, 0.24, 12), boneMat);
-    fang.rotation.x = -Math.PI / 2 + 0.22;
-    fang.position.set(0, 0.035, -0.235);
-    g.add(handle, hook, baseCone, fang);
+
+    // 5. Seamless single-piece curved tribal carved wood handle w/ signature open C-hook pommel!
+    // Drawn in side profile XY -> rotated so X maps to Z (handle extending back +Z) and Y is vertical curve
+    const hShape = new THREE.Shape();
+    hShape.moveTo(0.0, 0.027);                                // top collar neck
+    hShape.quadraticCurveTo(0.08, 0.029, 0.145, 0.015);       // top grip spine curve
+    hShape.quadraticCurveTo(0.185, 0.008, 0.218, 0.028);      // outer upper lip before hook cutout
+    hShape.quadraticCurveTo(0.24, 0.04, 0.215, 0.032);        // tiny sharp top hook beak!
+    hShape.quadraticCurveTo(0.258, 0.015, 0.262, -0.018);     // outer curved C-hook back!
+    hShape.quadraticCurveTo(0.252, -0.058, 0.205, -0.062);    // bottom hook belly
+    hShape.quadraticCurveTo(0.155, -0.056, 0.115, -0.042);    // lower handle curve back forward
+    hShape.quadraticCurveTo(0.05, -0.028, 0.0, -0.025);       // bottom collar neck
+    hShape.closePath();
+
+    // Open circular/teardrop pommel cutout inside the curved C-hook!
+    const hHole = new THREE.Path();
+    hHole.absellipse(0.212, -0.016, 0.026, 0.024, 0, Math.PI * 2, true, 0);
+    hShape.holes.push(hHole);
+
+    const hGeo = new THREE.ExtrudeGeometry(hShape, {
+      depth: 0.024,
+      bevelEnabled: true,
+      bevelThickness: 0.0065,
+      bevelSize: 0.004,
+      bevelSegments: 3,
+      curveSegments: 14
+    });
+    hGeo.translate(0, 0, -0.012);
+    const handle = new THREE.Mesh(hGeo, woodCarvedMat);
+    // Map Shape +X -> +Z (backward to pommel), thickness along X!
+    handle.rotation.y = -Math.PI / 2;
+    handle.position.set(0, 0.002, -0.022);
+
+    g.add(tusk, handle);
   } else if (skinId === 'mini') {
     // Ultra-short chunky matte-black textured pocket grip + wide shiny drop-point stubby blade!
     const polyMat = new THREE.MeshStandardMaterial({ color: 0x1e2126, roughness: 0.78, metalness: 0.18 });
