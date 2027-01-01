@@ -347,6 +347,7 @@ let userPrefs = loadPrefs();
 let settingsOpen = false;
 let listeningBind = null;
 let crouchToggled = false;
+let crouchAmount = 0; // smooth 0 (standing) -> 1 (crouched)
 let jumpQueued = false;
 
 function savePrefs() {
@@ -751,7 +752,7 @@ function respawnLocal() {
   player.pitch = 0;
   prevYaw = player.yaw;
   prevPitch = 0;
-  swayX = 0; swayY = 0; turnRoll = 0; strafeTilt = 0; landDip = 0;
+  swayX = 0; swayY = 0; turnRoll = 0; strafeTilt = 0; landDip = 0; crouchAmount = 0; crouchToggled = false;
   player.hp = 100;
   player.alive = true;
   player.reloading = 0;
@@ -892,7 +893,7 @@ function addRemotePeer(p) {
 
 // ================== SHOOTING & HIT DETECTION ==================
 function getAimRay() {
-  const eye = new THREE.Vector3(player.pos.x, player.pos.y + (player.crouch ? 1.15 : 1.62), player.pos.z);
+  const eye = new THREE.Vector3(player.pos.x, player.pos.y + THREE.MathUtils.lerp(1.62, 1.15, crouchAmount), player.pos.z);
   const dir = new THREE.Vector3(0, 0, -1).applyEuler(new THREE.Euler(player.pitch, player.yaw, 0, 'YXZ')).normalize();
   return { eye, dir };
 }
@@ -2737,6 +2738,7 @@ function updatePlayer(dt) {
   }
 
   player.crouch = canMove && (userPrefs.crouchMode === 'toggle' ? crouchToggled : isBindDown('crouch'));
+  crouchAmount += ((player.crouch ? 1 : 0) - crouchAmount) * Math.min(1, dt * 12);
   const walking = canMove && isBindDown('walk');
   const hasSpeed = player.activeCheats.has('speedhack');
   const baseSpeed = player.crouch ? 3.8 : (walking ? 4.5 : 7.8);
@@ -2890,7 +2892,7 @@ function updatePlayer(dt) {
   camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, Math.min(1, dt * 14));
   camera.updateProjectionMatrix();
 
-  const eyeY = player.pos.y + (player.crouch ? 1.15 : 1.62) + bobY + landDip * 0.55;
+  const eyeY = player.pos.y + THREE.MathUtils.lerp(1.62, 1.15, crouchAmount) + bobY + landDip * 0.55;
   const thirdP = player.activeCheats.has('thirdperson');
   if (thirdP) {
     const offset = new THREE.Vector3(0, 0.7, 3.6).applyEuler(new THREE.Euler(player.pitch * 0.6, player.yaw, 0, 'YXZ'));
