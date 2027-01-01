@@ -19,54 +19,184 @@ function buildKnifeSkinMesh(THREE, skinId, mats) {
   const g = new THREE.Group();
 
   if (skinId === 'ornate') {
-    // Wide Damascus silver double-edged blade, curved gold-filigree guard, pale-ivory handle w/ gold medallions
+    // Redesigned Damascus Gold-Guard Dagger (matches uploaded reference precisely!)
+    // Rich engraved Damascus scroll texture + bump map for twin central fullers
     const dc = document.createElement('canvas');
-    dc.width = 128; dc.height = 128;
+    dc.width = 128; dc.height = 256;
     const dctx = dc.getContext('2d');
-    dctx.fillStyle = '#aeb6bf';
-    dctx.fillRect(0, 0, 128, 128);
-    dctx.strokeStyle = 'rgba(70,76,84,0.45)';
-    dctx.lineWidth = 2;
-    for (let i = 0; i < 14; i++) {
-      dctx.beginPath();
-      dctx.arc((i * 27) % 128, (i * 39) % 128, 8 + (i % 5) * 3, 0, Math.PI * 2);
-      dctx.stroke();
+    dctx.fillStyle = '#5a6068';
+    dctx.fillRect(0, 0, 128, 256);
+    for (let row = 0; row < 12; row++) {
+      for (let col = 0; col < 5; col++) {
+        const cx = 14 + col * 24 + (row % 2) * 10;
+        const cy = 12 + row * 21;
+        dctx.strokeStyle = '#9aa2ab';
+        dctx.lineWidth = 2;
+        dctx.beginPath(); dctx.arc(cx, cy, 8, 0, Math.PI * 1.65); dctx.stroke();
+        dctx.strokeStyle = '#383d44';
+        dctx.lineWidth = 1.4;
+        dctx.beginPath(); dctx.arc(cx, cy, 4.5, 0.4, Math.PI * 1.9); dctx.stroke();
+      }
     }
     const damTex = new THREE.CanvasTexture(dc);
     damTex.colorSpace = THREE.SRGBColorSpace;
-    const damMat = new THREE.MeshStandardMaterial({ map: damTex, roughness: 0.22, metalness: 0.94, envMapIntensity: 1.5 });
-    const goldMat = new THREE.MeshStandardMaterial({ color: 0xe3b84c, roughness: 0.28, metalness: 0.92, envMapIntensity: 1.45 });
-    const ivoryMat = new THREE.MeshStandardMaterial({ color: 0xb5b2a6, roughness: 0.48, metalness: 0.08 });
+    const damFullerMat = new THREE.MeshStandardMaterial({
+      map: damTex,
+      bumpMap: damTex,
+      bumpScale: 0.004,
+      color: 0x808892,
+      roughness: 0.34,
+      metalness: 0.88,
+      envMapIntensity: 1.35
+    });
 
-    // Sculpted pale-ivory grip with gold bolsters & 3 round gold medallions
-    const hilt = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.028, 0.165), ivoryMat);
-    hilt.position.set(0, 0, 0.055);
-    const swell = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.038, 12), ivoryMat);
-    swell.position.set(0, 0, 0.13);
-    const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.02, 0.024, 12), goldMat);
-    collar.rotation.x = Math.PI / 2;
-    collar.position.set(0, 0, -0.028);
-    for (const [mz, mr] of [[0.012, 0.009], [0.068, 0.013], [0.128, 0.014]]) {
-      const m = new THREE.Mesh(new THREE.CylinderGeometry(mr, mr, 0.04, 12), goldMat);
-      m.position.set(0, 0, mz);
-      g.add(m);
+    // Ornate antique gold-filigree texture for crossguard & brass trim
+    const gc = document.createElement('canvas');
+    gc.width = 128; gc.height = 64;
+    const gctx = gc.getContext('2d');
+    gctx.fillStyle = '#d4a644';
+    gctx.fillRect(0, 0, 128, 64);
+    gctx.strokeStyle = '#6c4d14';
+    gctx.lineWidth = 2.2;
+    for (let i = 0; i < 10; i++) {
+      gctx.beginPath(); gctx.arc(8 + i * 13, 32, 9, 0, Math.PI * 2); gctx.stroke();
+      gctx.beginPath(); gctx.arc(14 + i * 13, 18, 5, 0, Math.PI * 1.5); gctx.stroke();
     }
-    // Swept crescent gold-filigree crossguard
-    const guard = new THREE.Mesh(new THREE.TorusGeometry(0.092, 0.011, 8, 18, Math.PI * 0.9), goldMat);
-    guard.rotation.x = Math.PI / 2;
-    guard.rotation.z = -Math.PI * 0.95;
-    guard.scale.set(1.0, 0.8, 0.85);
-    guard.position.set(0, 0.005, -0.105);
-    // Wide spear-point Damascus blade w/ bright center fuller
+    const goldFilTex = new THREE.CanvasTexture(gc);
+    goldFilTex.colorSpace = THREE.SRGBColorSpace;
+    const goldFilMat = new THREE.MeshStandardMaterial({
+      map: goldFilTex,
+      bumpMap: goldFilTex,
+      bumpScale: 0.006,
+      color: 0xe3b954,
+      roughness: 0.3,
+      metalness: 0.9,
+      envMapIntensity: 1.45
+    });
+    const goldSmooth = new THREE.MeshStandardMaterial({ color: 0xe8c45d, roughness: 0.22, metalness: 0.95, envMapIntensity: 1.6 });
+    const ivoryMat = new THREE.MeshStandardMaterial({ color: 0xaead9f, roughness: 0.42, metalness: 0.06, envMapIntensity: 0.85 });
+    const edgeSilver = new THREE.MeshStandardMaterial({ color: 0xe4eaf0, roughness: 0.16, metalness: 0.96, envMapIntensity: 1.65 });
+
+    // Sculpted wavy hourglass pale-ivory handle w/ flared mid finger horns & bulbous pommel!
+    // (In Shape XY rotated -PI/2 around X: +Y -> -Z forward, -Y -> +Z back toward pommel)
+    const hiltShape = new THREE.Shape();
+    hiltShape.moveTo(-0.017, 0.02);    // collar neck left
+    hiltShape.lineTo(0.017, 0.02);     // collar neck right
+    hiltShape.quadraticCurveTo(0.022, -0.018, 0.038, -0.044); // flare out to sharp right horn
+    hiltShape.quadraticCurveTo(0.024, -0.068, 0.023, -0.095); // pinch waist right
+    hiltShape.quadraticCurveTo(0.025, -0.118, 0.036, -0.138); // swell into rounded pommel right
+    hiltShape.absarc(0, -0.148, 0.036, 0.25, Math.PI - 0.25, true); // rounded pommel butt!
+    hiltShape.quadraticCurveTo(-0.025, -0.118, -0.023, -0.095); // pinch waist left
+    hiltShape.quadraticCurveTo(-0.024, -0.068, -0.038, -0.044); // flare out to sharp left horn
+    hiltShape.quadraticCurveTo(-0.022, -0.018, -0.017, 0.02);
+
+    // Warm gold brass tang liner sandwiched slightly wider around handle edge
+    const tangGeo = new THREE.ExtrudeGeometry(hiltShape, {
+      depth: 0.008,
+      bevelEnabled: true,
+      bevelThickness: 0.002,
+      bevelSize: 0.0028,
+      bevelSegments: 2
+    });
+    tangGeo.translate(0, 0, -0.004);
+    const tang = new THREE.Mesh(tangGeo, goldFilMat);
+    tang.rotation.x = -Math.PI / 2;
+    tang.position.set(0, 0.002, 0.0);
+
+    // Sculpted pale-ivory grip scales sitting neatly over the gold tang
+    const hiltGeo = new THREE.ExtrudeGeometry(hiltShape, {
+      depth: 0.022,
+      bevelEnabled: true,
+      bevelThickness: 0.005,
+      bevelSize: 0.001,
+      bevelSegments: 3
+    });
+    hiltGeo.translate(0, 0, -0.011);
+    const hilt = new THREE.Mesh(hiltGeo, ivoryMat);
+    hilt.rotation.x = -Math.PI / 2;
+    hilt.position.set(0, 0.002, 0.0);
+
+    // Flared ornate gold collar bolster joining grip & crossguard
+    const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.021, 0.028, 14), goldSmooth);
+    collar.rotation.x = Math.PI / 2;
+    collar.position.set(0, 0.002, -0.022);
+
+    // Exact 4 gold inlays down both faces of the handle (pin -> BIG medallion -> pin -> BIG pommel medallion)
+    for (const [mz, mr, mat] of [
+      [0.004, 0.0055, goldSmooth],
+      [0.044, 0.012,  goldFilMat],
+      [0.092, 0.0055, goldSmooth],
+      [0.148, 0.0135, goldFilMat]
+    ]) {
+      const inlay = new THREE.Mesh(new THREE.CylinderGeometry(mr, mr, 0.0345, 16), mat);
+      inlay.position.set(0, 0.002, mz);
+      g.add(inlay);
+    }
+
+    // Crisp symmetric FORWARD-sweeping crescent gold-filigree crossguard w/ pointed central chevron!
+    const guardShape = new THREE.Shape();
+    guardShape.moveTo(0, -0.018); // rear chevron peak pointing at collar
+    guardShape.quadraticCurveTo(0.045, -0.002, 0.092, 0.052); // right crescent outer sweep forward!
+    guardShape.quadraticCurveTo(0.098, 0.068, 0.088, 0.072);  // sharp upturned right wing tip
+    guardShape.quadraticCurveTo(0.052, 0.026, 0, 0.014);      // inner curve hugging blade base
+    guardShape.quadraticCurveTo(-0.052, 0.026, -0.088, 0.072);// left inner curve
+    guardShape.quadraticCurveTo(-0.098, 0.068, -0.092, 0.052);// sharp upturned left wing tip
+    guardShape.quadraticCurveTo(-0.045, -0.002, 0, -0.018);
+    const guardGeo = new THREE.ExtrudeGeometry(guardShape, {
+      depth: 0.018,
+      bevelEnabled: true,
+      bevelThickness: 0.003,
+      bevelSize: 0.002,
+      bevelSegments: 2
+    });
+    guardGeo.translate(0, 0, -0.009);
+    const guard = new THREE.Mesh(guardGeo, goldFilMat);
+    guard.rotation.x = -Math.PI / 2;
+    guard.position.set(0, 0.002, -0.036);
+
+    // Wide gleaming double-edged silver blade tapering cleanly to a spear point
     const bShape = new THREE.Shape();
-    bShape.moveTo(-0.04, 0); bShape.lineTo(0.04, 0); bShape.lineTo(0.028, 0.17); bShape.lineTo(0, 0.285); bShape.lineTo(-0.028, 0.17); bShape.closePath();
-    const bGeo = new THREE.ExtrudeGeometry(bShape, { depth: 0.006, bevelEnabled: true, bevelThickness: 0.005, bevelSize: 0.003, bevelSegments: 2 });
-    const blade = new THREE.Mesh(bGeo, damMat);
+    bShape.moveTo(-0.048, 0);
+    bShape.lineTo(0.048, 0);
+    bShape.lineTo(0.029, 0.21);
+    bShape.lineTo(0, 0.305);
+    bShape.lineTo(-0.029, 0.21);
+    bShape.closePath();
+    const bGeo = new THREE.ExtrudeGeometry(bShape, {
+      depth: 0.006,
+      bevelEnabled: true,
+      bevelThickness: 0.0045,
+      bevelSize: 0.0025,
+      bevelSegments: 2
+    });
+    bGeo.translate(0, 0, -0.003);
+    const blade = new THREE.Mesh(bGeo, edgeSilver);
     blade.rotation.x = -Math.PI / 2;
-    blade.position.set(0, 0.002, -0.042);
-    const spine = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.018, 0.25), chrome);
-    spine.position.set(0, 0.005, -0.17);
-    g.add(hilt, swell, collar, guard, blade, spine);
+    blade.position.set(0, 0.002, -0.046);
+
+    // Twin recessed scrolled Damascus engraved fullers flanking the bright raised center spine!
+    for (const side of [-1, 1]) {
+      const fShape = new THREE.Shape();
+      fShape.moveTo(side * 0.008, 0);
+      fShape.lineTo(side * 0.034, 0);
+      fShape.lineTo(side * 0.018, 0.215);
+      fShape.lineTo(side * 0.005, 0.255);
+      fShape.closePath();
+      const fGeo = new THREE.ExtrudeGeometry(fShape, { depth: 0.0158, bevelEnabled: false });
+      fGeo.translate(0, 0, -0.0079);
+      const fuller = new THREE.Mesh(fGeo, damFullerMat);
+      fuller.rotation.x = -Math.PI / 2;
+      fuller.position.set(0, 0.002, -0.05);
+      g.add(fuller);
+    }
+
+    // Crisp bright raised central silver ridge dividing the twin Damascus fullers
+    const spine = new THREE.Mesh(new THREE.ConeGeometry(0.012, 0.295, 4), edgeSilver);
+    spine.rotation.x = -Math.PI / 2;
+    spine.scale.set(0.65, 1.0, 1.15);
+    spine.position.set(0, 0.002, -0.195);
+
+    g.add(tang, hilt, collar, guard, blade, spine);
   } else if (skinId === 'carrot') {
     // Tapered textured orange carrot with leafy green stems!
     const cc = document.createElement('canvas');
