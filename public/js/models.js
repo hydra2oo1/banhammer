@@ -2902,8 +2902,13 @@ export function createCharacterMesh(THREE, team, variant = null) {
       turnTwist: 0,
       turnLean: 0,
       phase: 0,
+      shufflePhase: 0,
+      shuffleBlend: 0,
       facingYaw: 0,
-      crouchBlend: 0
+      crouchBlend: 0,
+      wasGrounded: true,
+      landSquat: 0,
+      airBlend: 0
     }
   };
 }
@@ -2928,15 +2933,16 @@ export function animateCharacter(model, {
   const st = model.animState;
   const clampDt = Math.min(0.06, dt);
 
-  // Smooth shortest-path body turning + shoulder lead twist + slight banking lean
+  // Smooth shortest-path body turning: head/shoulders lead, hips catch up underneath!
   const yawDiff = wrapAngle(targetYaw - st.facingYaw);
-  const turnSpeed = Math.min(1, clampDt * 12);
-  st.facingYaw = wrapAngle(st.facingYaw + yawDiff * turnSpeed);
+  const absYaw = Math.abs(yawDiff);
+  const turnRate = speed > 1.0 ? 11.5 : 8.5;
+  st.facingYaw = wrapAngle(st.facingYaw + yawDiff * Math.min(1, clampDt * turnRate));
 
-  const desiredTwist = Math.max(-0.42, Math.min(0.42, yawDiff * 0.85));
-  const desiredLean = Math.max(-0.12, Math.min(0.12, -yawDiff * 0.25));
-  st.turnTwist += (desiredTwist - st.turnTwist) * Math.min(1, clampDt * 10);
-  st.turnLean += (desiredLean - st.turnLean) * Math.min(1, clampDt * 9);
+  const desiredTwist = Math.max(-0.56, Math.min(0.56, yawDiff * 0.95));
+  const desiredLean = Math.max(-0.18, Math.min(0.18, -yawDiff * 0.34));
+  st.turnTwist += (desiredTwist - st.turnTwist) * Math.min(1, clampDt * 12);
+  st.turnLean += (desiredLean - st.turnLean) * Math.min(1, clampDt * 10);
 
   if (spinAngle !== null) {
     model.group.rotation.y = spinAngle;
@@ -2944,45 +2950,90 @@ export function animateCharacter(model, {
     model.group.rotation.y = st.facingYaw;
   }
 
-  // Smooth locomotion blend (0 = idle, 1 = full run)
+  // Smooth locomotion, crouch, air & landing-squat blends
   const targetBlend = Math.min(1, speed / 6.2);
   st.blend += (targetBlend - st.blend) * Math.min(1, clampDt * 10);
   st.crouchBlend += ((crouch ? 1 : 0) - st.crouchBlend) * Math.min(1, clampDt * 12);
+  st.airBlend += ((grounded ? 0 : 1) - st.airBlend) * Math.min(1, clampDt * 12);
+
+  if (grounded && !st.wasGrounded) {
+    st.landSquat = 1.0; // crisp knee-absorb squat on landing!
+  }
+  st.wasGrounded = grounded;
+  st.landSquat *= Math.exp(-10 * clampDt);
 
   // Stride phase scales naturally with actual movement speed
   if (st.blend > 0.03 && grounded) {
-    st.phase += speed * clampDt * 1.95;
+    st.phase += speed * clampDt * 2.05;
+  }
+
+  // Turn-in-place foot shuffle when rotating while standing still (no gliding feet!)
+  const wantsShuffle = grounded && st.blend < 0.22 && absYaw > 0.12 && spinAngle === null;
+  st.shuffleBlend += ((wantsShuffle ? Math.min(1, absYaw * 1.4) : 0) - st.shuffleBlend) * Math.min(1, clampDt * 10);
+  if (wantsShuffle) {
+    st.shufflePhase += Math.max(4.5, absYaw * 14) * clampDt;
   }
 
   const s = Math.sin(st.phase);
   const c = Math.cos(st.phase);
   const absS = Math.abs(s);
+  const shS = Math.sin(st.shufflePhase);
+  const shC = Math.cos(st.shufflePhase);
 
-  // Hip vertical bounce (double-step rhythm) & crouch drop
-  const walkBounce = absS * 0.075 * st.blend;
-  const breath = Math.sin(time * 2.2) * 0.015 * (1 - st.blend);
-  model.hips.position.y = 0.74 - st.crouchBlend * 0.24 + walkBounce + breath;
+  // Idle breathing & subtle ready-stance sway
+  const idleFactor = 1 - st.blend;
+  const breath = Math.sin(time * 2.1) * 0.018 * idleFactor;
+  const idleSway = Math.sin(time * 1.05) * 0.014 * idleFactor;
 
-  // Knee-jointed leg swing (thigh swings forward/back, knee bends naturally on lift/back-swing!)
-  const strideAmp = 0.72 * st.blend;
-  const airPose = grounded ? 0 : 1;
-  model.legL.rotation.x = s * strideAmp - st.crouchBlend * 0.45 - airPose * 0.35;
-  model.legR.rotation.x = -s * strideAmp - st.crouchBlend * 0.45 + airPose * 0.18;
-  model.kneeL.rotation.x = Math.max(0, -c) * 0.85 * st.blend + st.crouchBlend * 0.75 + airPose * 0.65;
-  model.kneeR.rotation.x = Math.max(0, c) * 0.85 * st.blend + st.crouchBlend * 0.75 + airPose * 0.35;
+  // Athletic hips: double-step vertical bounce, lateral weight shift, hip roll & counter-yaw!
+  const walkBounce = absS * 0.09 * st.blend;
+  const shuffleBounce = Math.abs(shS) * 0.025 * st.shuffleBlend;
+  const squatDrop = st.landSquat * 0.16;
+  model.hips.position.y = 0.74 - st.crouchBlend * 0.24 + walkBounce + shuffleBounce + breath - squatDrop;
+  model.hips.position.x = s * 0.034 * st.blend + idleSway;
+  model.hips.rotation.z = -s * 0.058 * st.blend + st.turnLean * 0.35;
+  model.hips.rotation.y = -s * 0.14 * st.blend + shS * 0.08 * st.shuffleBlend;
 
-  // Upper body: forward run lean, counter-twist stride, turn twist & banking tilt
-  const forwardLean = 0.14 * st.blend + st.crouchBlend * 0.18;
-  const torsoTwist = s * 0.1 * st.blend + st.turnTwist;
-  model.upperBody.rotation.set(forwardLean, torsoTwist, st.turnLean);
+  // Articulated knee-jointed leg swing + crouch tuck + airborne tuck + turn-in-place shuffle!
+  const strideAmp = 0.78 * st.blend;
+  const shuffleAmp = 0.24 * st.shuffleBlend;
+  const squatKnee = st.landSquat * 0.55;
+  model.legL.rotation.x = s * strideAmp + shS * shuffleAmp - st.crouchBlend * 0.48 - st.airBlend * 0.38 - squatKnee * 0.5;
+  model.legR.rotation.x = -s * strideAmp - shS * shuffleAmp - st.crouchBlend * 0.48 + st.airBlend * 0.2 - squatKnee * 0.5;
+  model.kneeL.rotation.x = Math.max(0, -c) * 0.92 * st.blend + Math.max(0, shC) * 0.42 * st.shuffleBlend + st.crouchBlend * 0.78 + st.airBlend * 0.68 + squatKnee;
+  model.kneeR.rotation.x = Math.max(0, c) * 0.92 * st.blend + Math.max(0, -shC) * 0.42 * st.shuffleBlend + st.crouchBlend * 0.78 + st.airBlend * 0.38 + squatKnee;
 
-  // Slight weapon & arm cadence matching the stride
+  // Slight outward knee flare while moving / turning for a wider tactical stance
+  model.legL.rotation.z = 0.03 * st.blend + 0.06 * st.shuffleBlend;
+  model.legR.rotation.z = -0.03 * st.blend - 0.06 * st.shuffleBlend;
+
+  // Upper body: forward run lean, breathing chest lift, stride counter-twist, turn lead & banking tilt
+  const forwardLean = 0.16 * st.blend + st.crouchBlend * 0.2 + st.landSquat * 0.14 + breath * 0.8;
+  const torsoTwist = s * 0.14 * st.blend + st.turnTwist;
+  const torsoRoll = st.turnLean * 0.85 + s * 0.045 * st.blend;
+  model.upperBody.rotation.set(forwardLean, torsoTwist, torsoRoll);
+
+  // Pitch tracking shared by head, arms & weapon so whole upper body aims cohesively!
+  const aimPitch = Math.max(-0.55, Math.min(0.55, pitch * 0.72));
+  const armBounceY = Math.sin(st.phase * 2) * 0.024 * st.blend + breath * 0.9;
+  const armSwayZ = s * 0.04 * st.blend;
+  const turnArmLag = -st.turnTwist * 0.18;
+
+  if (model.armL) {
+    model.armL.rotation.set(aimPitch * 0.85 + armBounceY * 1.4, turnArmLag, -armSwayZ * 0.7);
+  }
+  if (model.armR) {
+    model.armR.rotation.set(aimPitch * 0.85 + armBounceY * 1.4, turnArmLag, armSwayZ * 0.7);
+  }
   if (model.gun) {
-    model.gun.position.y = 0.38 + Math.sin(st.phase * 2) * 0.02 * st.blend + breath;
-    model.gun.rotation.x = Math.max(-0.55, Math.min(0.55, pitch * 0.65));
+    model.gun.position.y = 0.38 + armBounceY;
+    model.gun.position.x = 0.22 + s * 0.016 * st.blend;
+    model.gun.rotation.set(aimPitch, turnArmLag * 0.8, -st.turnLean * 0.35 + s * 0.025 * st.blend);
   }
 
-  // Head tracks aim pitch smoothly and looks into turns slightly before hips
-  model.head.rotation.x = Math.max(-0.6, Math.min(0.6, pitch * 0.7));
-  model.head.rotation.y = st.turnTwist * 0.55;
+  // Head tracks aim pitch smoothly, looks slightly INTO turns, and adds subtle idle scan
+  const idleHeadYaw = Math.sin(time * 0.7) * 0.07 * idleFactor * (absYaw < 0.08 ? 1 : 0);
+  model.head.rotation.x = Math.max(-0.6, Math.min(0.6, pitch * 0.78 - forwardLean * 0.45));
+  model.head.rotation.y = st.turnTwist * 0.62 + idleHeadYaw;
+  model.head.rotation.z = -torsoRoll * 0.4;
 }
