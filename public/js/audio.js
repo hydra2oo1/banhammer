@@ -215,6 +215,26 @@ class SoundEngine {
       src.connect(filter).connect(gain).connect(this.bus('sfx'));
       src.start(now);
       src.stop(now + 0.115);
+    } else if (weapon === 'v9s') {
+      // Crisp tight suppressed pistol *phut-tick*
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(1750, now);
+      filter.frequency.exponentialRampToValueAtTime(620, now + 0.07);
+      filter.Q.setValueAtTime(1.25, now);
+      gain.gain.setValueAtTime(0.28 * volume, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.085);
+
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(280, now);
+      osc.frequency.exponentialRampToValueAtTime(95, now + 0.045);
+      oscGain.gain.setValueAtTime(0.14 * volume, now);
+      oscGain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+      osc.connect(oscGain).connect(this.bus('sfx'));
+      osc.start(now);
+      osc.stop(now + 0.055);
+      src.connect(filter).connect(gain).connect(this.bus('sfx'));
+      src.start(now);
+      src.stop(now + 0.09);
     } else if (weapon === 'm11') {
       // Tight suppressed MAC-11 rapid pneumatic pop
       filter.type = 'bandpass';

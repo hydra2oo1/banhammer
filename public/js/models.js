@@ -1183,6 +1183,124 @@ export function buildWeaponProp(THREE, weaponId) {
       peepRing, earL, earR, rearBase,
       frontBase, frontPost, frontDot, fWingL, fWingR, mag
     );
+  } else if (weaponId === 'v9s') {
+    // Matte-Black Suppressed Tactical Pistol V9S ("THE FINALS ▲" edition, matches uploaded reference!)
+    const slideMat = new THREE.MeshStandardMaterial({ color: 0x20242b, roughness: 0.48, metalness: 0.58, envMapIntensity: 1.2 });
+    const frameMat = new THREE.MeshStandardMaterial({ color: 0x181b20, roughness: 0.72, metalness: 0.16, envMapIntensity: 0.8 });
+    const canMat = new THREE.MeshStandardMaterial({ color: 0x171a1e, roughness: 0.44, metalness: 0.68, envMapIntensity: 1.25 });
+    const fiberDot = new THREE.MeshBasicMaterial({ color: 0xd8ff3b });
+
+    // Procedural yellow "THE FINALS ▲" slide decal
+    const vc = document.createElement('canvas');
+    vc.width = 256; vc.height = 64;
+    const vctx = vc.getContext('2d');
+    vctx.fillStyle = '#20242b';
+    vctx.fillRect(0, 0, 256, 64);
+    vctx.fillStyle = '#f5d01b';
+    vctx.font = 'bold 28px Arial, sans-serif';
+    vctx.textAlign = 'center';
+    vctx.textBaseline = 'middle';
+    vctx.fillText('THE FINALS ▲', 128, 34);
+    const vDecalTex = new THREE.CanvasTexture(vc);
+    vDecalTex.colorSpace = THREE.SRGBColorSpace;
+    const vDecalMat = new THREE.MeshStandardMaterial({ map: vDecalTex, roughness: 0.48, metalness: 0.45 });
+
+    // Procedural diamond-checkered grip texture
+    const gc = document.createElement('canvas');
+    gc.width = 64; gc.height = 64;
+    const gctx = gc.getContext('2d');
+    gctx.fillStyle = '#17191e';
+    gctx.fillRect(0, 0, 64, 64);
+    gctx.strokeStyle = '#333944';
+    gctx.lineWidth = 1.5;
+    for (let i = -64; i < 128; i += 8) {
+      gctx.beginPath(); gctx.moveTo(i, 0); gctx.lineTo(i + 64, 64); gctx.stroke();
+      gctx.beginPath(); gctx.moveTo(i + 64, 0); gctx.lineTo(i, 64); gctx.stroke();
+    }
+    const gripTex = new THREE.CanvasTexture(gc);
+    gripTex.colorSpace = THREE.SRGBColorSpace;
+    const gripMat = new THREE.MeshStandardMaterial({ map: gripTex, bumpMap: gripTex, bumpScale: 0.005, roughness: 0.85, metalness: 0.08 });
+
+    // Lower polymer frame, under-barrel Picatinny rail, squared trigger guard & match trigger
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.03, 0.255), frameMat);
+    frame.position.set(0, -0.008, -0.015);
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.012, 0.095), darkSteel);
+    rail.position.set(0, -0.025, -0.09);
+    const tGuardBottom = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.008, 0.062), frameMat);
+    tGuardBottom.position.set(0, -0.048, -0.005);
+    const tGuardFront = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.03, 0.008), frameMat);
+    tGuardFront.position.set(0, -0.034, -0.034);
+    const trigger = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.026, 0.008), gunMetal);
+    trigger.position.set(0, -0.032, 0.002);
+    trigger.rotation.x = 0.22;
+
+    // Angled grip with diamond-checkered panels + flared magwell lip
+    const grip = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.145, 0.066), frameMat);
+    grip.position.set(0, -0.082, 0.078);
+    grip.rotation.x = 0.28;
+    const gripL = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.115, 0.052), gripMat);
+    gripL.position.set(-0.022, -0.082, 0.078);
+    gripL.rotation.x = 0.28;
+    const gripR = gripL.clone();
+    gripR.position.x = 0.022;
+    const magwell = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.016, 0.078), darkSteel);
+    magwell.position.set(0, -0.142, 0.098);
+    magwell.rotation.x = 0.28;
+
+    // Long sleek matte-black cylindrical suppressor
+    const suppressor = new THREE.Mesh(new THREE.CylinderGeometry(0.021, 0.021, 0.225, 16), canMat);
+    suppressor.rotation.x = Math.PI / 2;
+    suppressor.position.set(0, 0.018, -0.258);
+    const canCap = new THREE.Mesh(new THREE.CylinderGeometry(0.0215, 0.0215, 0.016, 16), darkSteel);
+    canCap.rotation.x = Math.PI / 2;
+    canCap.position.set(0, 0.018, -0.15);
+    const canBore = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.014, 10), rubber);
+    canBore.rotation.x = Math.PI / 2;
+    canBore.position.set(0, 0.018, -0.37);
+
+    // Animated sleek striker-fired slide + yellow decal + front/rear diagonal serrations + fiber sight dot
+    const slide = new THREE.Group();
+    const slideBody = new THREE.Mesh(new THREE.BoxGeometry(0.046, 0.046, 0.26), slideMat);
+    const decalL = new THREE.Mesh(new THREE.PlaneGeometry(0.115, 0.028), vDecalMat);
+    decalL.rotation.y = -Math.PI / 2;
+    decalL.position.set(-0.0238, 0.002, -0.025);
+    const decalR = new THREE.Mesh(new THREE.PlaneGeometry(0.115, 0.028), vDecalMat);
+    decalR.rotation.y = Math.PI / 2;
+    decalR.position.set(0.0238, 0.002, -0.025);
+    const rSight = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.013, 0.02), darkSteel);
+    rSight.position.set(0, 0.029, 0.11);
+    const fSight = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.015, 0.018), darkSteel);
+    fSight.position.set(0, 0.029, -0.115);
+    const fDot = new THREE.Mesh(new THREE.SphereGeometry(0.0032, 6, 6), fiberDot);
+    fDot.position.set(0, 0.031, -0.105);
+    for (let i = 0; i < 5; i++) {
+      const s = new THREE.Mesh(new THREE.BoxGeometry(0.049, 0.036, 0.005), darkSteel);
+      s.position.set(0, 0, 0.058 + i * 0.011);
+      s.rotation.x = 0.28;
+      slide.add(s);
+    }
+    slide.add(slideBody, decalL, decalR, rSight, fSight, fDot);
+    slide.position.set(0, 0.024, -0.018);
+    parts.slide = slide;
+    parts.baseSlideZ = -0.018;
+
+    // Detachable magazine with extended matte-black baseplate
+    const mag = new THREE.Group();
+    const magBody = new THREE.Mesh(new THREE.BoxGeometry(0.034, 0.128, 0.048), darkSteel);
+    const magBase = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.02, 0.058), rubber);
+    magBase.position.y = -0.07;
+    mag.add(magBody, magBase);
+    mag.position.set(0, -0.098, 0.088);
+    mag.rotation.x = 0.28;
+    parts.mag = mag;
+    parts.baseMagY = -0.098;
+
+    g.add(
+      frame, rail, tGuardBottom, tGuardFront, trigger,
+      grip, gripL, gripR, magwell,
+      suppressor, canCap, canBore,
+      slide, mag
+    );
   } else if (weaponId === 'he') {
     // Sleek matte-black & brushed-silver Frag Grenade with yellow explosion medallion (matches uploaded reference!)
     const bodyMat = new THREE.MeshStandardMaterial({ color: 0x26292e, roughness: 0.72, metalness: 0.22 });
@@ -1639,6 +1757,7 @@ export function createViewmodels(THREE) {
     ak47: buildWeaponProp(THREE, 'ak47'),
     awp: buildWeaponProp(THREE, 'awp'),
     deagle: buildWeaponProp(THREE, 'deagle'),
+    v9s: buildWeaponProp(THREE, 'v9s'),
     m11: buildWeaponProp(THREE, 'm11'),
     p90: buildWeaponProp(THREE, 'p90'),
     fcar: buildWeaponProp(THREE, 'fcar'),
@@ -1674,6 +1793,9 @@ export function createViewmodels(THREE) {
       } else if (id === 'deagle') {
         muzzle.position.set(0, 0.045, -0.22);
         baseLPos.x = -0.03; baseLPos.y = -0.09; baseLPos.z = 0.08;
+      } else if (id === 'v9s') {
+        muzzle.position.set(0, 0.018, -0.39);
+        baseLPos.x = -0.025; baseLPos.y = -0.08; baseLPos.z = 0.07;
       } else if (id === 'm11') {
         muzzle.position.set(0, 0.02, -0.49);
         baseLPos.x = -0.028; baseLPos.y = -0.068; baseLPos.z = -0.14;
