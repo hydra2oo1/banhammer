@@ -967,7 +967,18 @@ function spawnBot(team, name, secretCheats = []) {
     activeCheats: new Set(secretCheats),
     cheatHistory: new Set(secretCheats),
     spinAngle: 0,
-    walkPhase: Math.random() * 10
+    walkPhase: Math.random() * 10,
+    path: [],
+    pathIdx: 0,
+    repathTimer: Math.random() * 0.6,
+    lastGoalKey: '',
+    stuckTimer: 0,
+    stuckCount: 0,
+    unstuckTimer: 0,
+    unstuckVec: new THREE.Vector3(),
+    lastStuckPos: pos.clone(),
+    lastSeenPos: null,
+    lastSeenTimer: 0
   };
   entities.set(id, bot);
   return bot;
@@ -1686,6 +1697,16 @@ function startNewRound(increment = false) {
       ent.model.group.visible = true;
       ent.respawnTimer = 0;
       ent.targetWp = WAYPOINTS[Math.floor(Math.random() * WAYPOINTS.length)];
+      ent.path = [];
+      ent.pathIdx = 0;
+      ent.repathTimer = Math.random() * 0.5;
+      ent.lastGoalKey = '';
+      ent.stuckTimer = 0;
+      ent.stuckCount = 0;
+      ent.unstuckTimer = 0;
+      ent.lastStuckPos = ent.pos.clone();
+      ent.lastSeenPos = null;
+      ent.lastSeenTimer = 0;
     }
   }
 
@@ -2756,6 +2777,7 @@ async function joinLobbyRoom(code, asCreate = false) {
 function launchMatch(settings = lobbySettings, roster = []) {
   lobbySettings = { ...DEFAULT_LOBBY_SETTINGS, ...settings };
   setActiveMap(lobbySettings.mapId || 'overpass');
+  buildBotNavGraph();
   bakeTopDownMinimap();
   ROUND_FREEZE_TIME = lobbySettings.freezeTime;
   ROUND_LIVE_TIME = lobbySettings.roundTime;
@@ -3162,6 +3184,236 @@ function updateRoundAndBomb(dt) {
   }
 }
 
+// ================== SMART TWO-LAYER A* BOT NAVIGATION ==================
+const NAV_STEP = 2.5;
+let navNodes = [];
+let navCols = 0;
+let navRows = 0;
+let navOriginX = 0;
+let navOriginZ = 0;
+let navGridLookup = []; // [layer][cellIdx] -> nodeIndex or -1
+
+function isBodyClearAt(x, y, z, radius = 0.52, height = 1.78) {
+  const lim = MAP_HALF - 1.3 - radius;
+  if (x < -lim || x > lim || z < -lim || z > lim) return false;
+  for (let i = 0; i < COLLIDERS.length; i++) {
+    const b = COLLIDERS[i];
+    if (b.maxY <= y + 0.58 || b.minY >= y + height) continue;
+    const cx = Math.max(b.minX, Math.min(x, b.maxX));
+    const cz = Math.max(b.minZ, Math.min(z, b.maxZ));
+    const dx = x - cx;
+    const dz = z - cz;
+    if (dx * dx + dz * dz < radius * radius) return false;
+  }
+  return true;
+}
+
+function canStepBetween(ax, ay, az, bx, bz) {
+  let curY = ay;
+  const sub = 4;
+  for (let i = 1; i <= sub; i++) {
+    const t = i / sub;
+    const sx = ax + (bx - ax) * t;
+    const sz = az + (bz - az) * t;
+    const sy = getFloorHeight(sx, sz, 0.22, curY);
+    if (sy - curY > 0.65) return false;  // too steep upward
+    if (curY - sy > 0.9) return false;   // avoid dropping off ledges/bridges
+    if (!isBodyClearAt(sx, sy, sz, 0.45, 1.78)) return false;
+    curY = sy;
+  }
+  return true;
+}
+
+function buildBotNavGraph() {
+  navNodes = [];
+  navOriginX = -MAP_HALF + 1.5;
+  navOriginZ = -MAP_HALF + 1.5;
+  const span = (MAP_HALF - 1.5) * 2;
+  navCols = Math.floor(span / NAV_STEP) + 1;
+  navRows = Math.floor(span / NAV_STEP) + 1;
+  const totalCells = navCols * navRows;
+  navGridLookup = [new Int32Array(totalCells).fill(-1), new Int32Array(totalCells).fill(-1)];
+
+  for (let r = 0; r < navRows; r++) {
+    for (let c = 0; c < navCols; c++) {
+      const x = navOriginX + c * NAV_STEP;
+      const z = navOriginZ + r * NAV_STEP;
+      const cellIdx = r * navCols + c;
+
+      // Layer 0: Ground / underpass / stairs bottom
+      const y0 = getFloorHeight(x, z, 0.22, 0.2);
+      if (isBodyClearAt(x, y0, z, 0.5, 1.78)) {
+        const clearance = isBodyClearAt(x, y0, z, 0.95, 1.78) ? 0 : (isBodyClearAt(x, y0, z, 0.68, 1.78) ? 0.55 : 1.25);
+        navGridLookup[0][cellIdx] = navNodes.length;
+        navNodes.push({ id: navNodes.length, c, r, layer: 0, x, y: y0, z, clearance, adj: [] });
+      }
+
+      // Layer 1: Upper deck / Overpass bridge (only when meaningfully above layer 0)
+      const y1 = getFloorHeight(x, z, 0.22, 3.3);
+      if (y1 >= 1.2 && Math.abs(y1 - y0) > 1.0 && isBodyClearAt(x, y1, z, 0.5, 1.78)) {
+        const clearance = isBodyClearAt(x, y1, z, 0.95, 1.78) ? 0 : (isBodyClearAt(x, y1, z, 0.68, 1.78) ? 0.55 : 1.25);
+        navGridLookup[1][cellIdx] = navNodes.length;
+        navNodes.push({ id: navNodes.length, c, r, layer: 1, x, y: y1, z, clearance, adj: [] });
+      }
+    }
+  }
+
+  // Connect adjacent nodes (cardinals + safe diagonals across BOTH elevation layers!)
+  const dirs = [
+    [1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1],
+    [1, 1, 1.414], [1, -1, 1.414], [-1, 1, 1.414], [-1, -1, 1.414]
+  ];
+  for (const u of navNodes) {
+    for (const [dc, dr, distMult] of dirs) {
+      const nc = u.c + dc;
+      const nr = u.r + dr;
+      if (nc < 0 || nc >= navCols || nr < 0 || nr >= navRows) continue;
+      const nCell = nr * navCols + nc;
+      for (const nl of [0, 1]) {
+        const vId = navGridLookup[nl][nCell];
+        if (vId < 0) continue;
+        const v = navNodes[vId];
+        if (Math.abs(v.y - u.y) > 1.6) continue;
+        if (!canStepBetween(u.x, u.y, u.z, v.x, v.z)) continue;
+        const cost = NAV_STEP * distMult + Math.abs(v.y - u.y) * 0.4 + v.clearance;
+        u.adj.push({ to: vId, cost });
+      }
+    }
+  }
+}
+
+buildBotNavGraph();
+
+function findNearestNavNode(pos) {
+  let bestId = -1;
+  let bestScore = Infinity;
+  const c0 = Math.max(0, Math.min(navCols - 1, Math.round((pos.x - navOriginX) / NAV_STEP)));
+  const r0 = Math.max(0, Math.min(navRows - 1, Math.round((pos.z - navOriginZ) / NAV_STEP)));
+  const py = pos.y ?? 0;
+
+  for (let rad = 0; rad <= 5; rad++) {
+    for (let dr = -rad; dr <= rad; dr++) {
+      for (let dc = -rad; dc <= rad; dc++) {
+        if (rad > 0 && Math.abs(dr) !== rad && Math.abs(dc) !== rad) continue;
+        const c = c0 + dc;
+        const r = r0 + dr;
+        if (c < 0 || c >= navCols || r < 0 || r >= navRows) continue;
+        const cellIdx = r * navCols + c;
+        for (let l = 0; l < 2; l++) {
+          const nid = navGridLookup[l][cellIdx];
+          if (nid < 0) continue;
+          const n = navNodes[nid];
+          const horiz = Math.hypot(n.x - pos.x, n.z - pos.z);
+          const vert = Math.abs(n.y - py);
+          // Heavily prefer matching floor layer (under vs over Overpass bridge!)
+          const score = horiz + vert * 5.0;
+          if (score < bestScore) {
+            bestScore = score;
+            bestId = nid;
+          }
+        }
+      }
+    }
+    if (bestId >= 0 && bestScore < 4.5) break;
+  }
+  return bestId;
+}
+
+function findBotPath(startPos, goalPos) {
+  if (navNodes.length === 0) return [{ x: goalPos.x, y: goalPos.y ?? 0, z: goalPos.z }];
+  const startId = findNearestNavNode(startPos);
+  const goalId = findNearestNavNode(goalPos);
+  if (startId < 0 || goalId < 0) return [{ x: goalPos.x, y: goalPos.y ?? 0, z: goalPos.z }];
+  if (startId === goalId) return [{ x: goalPos.x, y: goalPos.y ?? 0, z: goalPos.z }];
+
+  const n = navNodes.length;
+  const gScore = new Float32Array(n).fill(Infinity);
+  const fScore = new Float32Array(n).fill(Infinity);
+  const cameFrom = new Int32Array(n).fill(-1);
+  const closed = new Uint8Array(n);
+  const inOpen = new Uint8Array(n);
+  const open = [startId];
+  inOpen[startId] = 1;
+
+  const goal = navNodes[goalId];
+  gScore[startId] = 0;
+  fScore[startId] = Math.hypot(goal.x - navNodes[startId].x, goal.z - navNodes[startId].z) + Math.abs(goal.y - navNodes[startId].y) * 1.2;
+
+  let bestReached = startId;
+  let bestHeuristic = fScore[startId];
+  let iters = 0;
+
+  while (open.length > 0 && iters++ < 2500) {
+    let bestOpenIdx = 0;
+    let current = open[0];
+    let bestF = fScore[current];
+    for (let i = 1; i < open.length; i++) {
+      const f = fScore[open[i]];
+      if (f < bestF) {
+        bestF = f;
+        current = open[i];
+        bestOpenIdx = i;
+      }
+    }
+
+    if (current === goalId) {
+      bestReached = goalId;
+      break;
+    }
+
+    open.splice(bestOpenIdx, 1);
+    inOpen[current] = 0;
+    closed[current] = 1;
+
+    const u = navNodes[current];
+    const hu = Math.hypot(goal.x - u.x, goal.z - u.z) + Math.abs(goal.y - u.y) * 1.2;
+    if (hu < bestHeuristic) {
+      bestHeuristic = hu;
+      bestReached = current;
+    }
+
+    for (const edge of u.adj) {
+      const vId = edge.to;
+      if (closed[vId]) continue;
+      const tentativeG = gScore[current] + edge.cost;
+      if (tentativeG < gScore[vId]) {
+        cameFrom[vId] = current;
+        gScore[vId] = tentativeG;
+        const v = navNodes[vId];
+        fScore[vId] = tentativeG + Math.hypot(goal.x - v.x, goal.z - v.z) + Math.abs(goal.y - v.y) * 1.2;
+        if (!inOpen[vId]) {
+          open.push(vId);
+          inOpen[vId] = 1;
+        }
+      }
+    }
+  }
+
+  const out = [];
+  let cur = bestReached;
+  while (cur >= 0) {
+    const node = navNodes[cur];
+    out.push({ x: node.x, y: node.y, z: node.z });
+    if (cur === startId) break;
+    cur = cameFrom[cur];
+  }
+  out.reverse();
+  if (out.length > 1) out.shift(); // skip start cell we're already standing on
+  if (bestReached === goalId && out.length > 0) {
+    out.push({ x: goalPos.x, y: goalPos.y ?? goal.y, z: goalPos.z });
+  }
+  return out;
+}
+
+function pickRandomReachableGoal() {
+  if (navNodes.length > 0 && Math.random() < 0.72) {
+    const n = navNodes[Math.floor(Math.random() * navNodes.length)];
+    return { x: n.x, y: n.y, z: n.z };
+  }
+  const wp = WAYPOINTS[Math.floor(Math.random() * WAYPOINTS.length)];
+  return { x: wp.x, y: wp.y ?? 0, z: wp.z };
+}
+
 // ================== AI BOT UPDATE ==================
 function updateBots(dt) {
   if (roundPhase === 'freeze') return;
@@ -3176,7 +3428,7 @@ function updateBots(dt) {
 
     // Auto-pickup dropped C4 for T bots
     if (bot.team === 'T' && bomb.state === 'dropped') {
-      if (Math.hypot(bot.pos.x - bomb.pos.x, bot.pos.z - bomb.pos.z) < 2.0) {
+      if (Math.hypot(bot.pos.x - bomb.pos.x, bot.pos.z - bomb.pos.z) < 2.2) {
         bomb.state = 'carried';
         bomb.carrierId = bot.id;
         c4Group.visible = false;
@@ -3211,8 +3463,17 @@ function updateBots(dt) {
       }
     }
 
+    // Track last seen enemy position so bots push/hold angles smartly after LOS breaks
+    if (target) {
+      bot.lastSeenPos = target.pos.clone();
+      bot.lastSeenTimer = 3.5;
+    } else if ((bot.lastSeenTimer || 0) > 0) {
+      bot.lastSeenTimer -= dt;
+      if (bot.lastSeenTimer <= 0) bot.lastSeenPos = null;
+    }
+
     // Movement
-    let moveSpeed = 5.4;
+    let moveSpeed = 5.4 * (WEAPONS[bot.weapon]?.moveMult ?? 1.0);
     if (bot.activeCheats.has('speedhack')) moveSpeed = 8.8;
     let moveVec = new THREE.Vector3();
 
@@ -3227,12 +3488,10 @@ function updateBots(dt) {
         botPlantProgress = 0;
         plantBombAt(bot.pos, siteAt.id, bot.name);
       }
-    } else if (isCarrier && (!siteAt || target)) {
-      // reset slowly if interrupted
     }
 
     // Bomb defusing AI for CT bots
-    const canBotDefuse = bot.team === 'CT' && bomb.state === 'planted' && distToPlanted < 2.6 && !target;
+    const canBotDefuse = bot.team === 'CT' && bomb.state === 'planted' && distToPlanted < 2.6 && Math.abs(bot.pos.y - bomb.pos.y) < 1.6 && !target;
     if (canBotDefuse) {
       botDefuseProgress += dt;
       if (botDefuseProgress >= DEFUSE_DURATION) {
@@ -3245,8 +3504,14 @@ function updateBots(dt) {
     } else if (target) {
       bot.yaw = Math.atan2(-target.dir.x, -target.dir.z);
       bot.strafeTimer -= dt;
-      if (bot.strafeTimer <= 0) { bot.strafeTimer = 1.0 + Math.random(); bot.strafeDir *= -1; }
+      if (bot.strafeTimer <= 0) { bot.strafeTimer = 0.85 + Math.random() * 0.9; bot.strafeDir *= -1; }
       const right = new THREE.Vector3(-target.dir.z, 0, target.dir.x);
+      // Check wall clearance before strafing sideways so bots don't pin themselves against walls
+      const strafeCheckDir = right.clone().multiplyScalar(bot.strafeDir);
+      const waist = new THREE.Vector3(bot.pos.x, bot.pos.y + 1.0, bot.pos.z);
+      if (raycastMap(waist.x, waist.y, waist.z, strafeCheckDir.x, 0, strafeCheckDir.z, 1.8) < 1.5) {
+        bot.strafeDir *= -1;
+      }
       moveVec.addScaledVector(right, bot.strafeDir * moveSpeed * 0.65);
 
       // Shoot
@@ -3281,27 +3546,125 @@ function updateBots(dt) {
           }
         }
       }
+      bot.stuckTimer = 0;
+      bot.lastStuckPos = bot.pos.clone();
     } else {
-      // Objective-aware navigation
+      // Smart objective-aware A* navigation
       let goal = bot.targetWp;
+      let goalKey = `wp_${Math.round(goal.x)}_${Math.round(goal.z)}`;
       if (bomb.state === 'planted') {
-        goal = { x: bomb.pos.x, z: bomb.pos.z };
+        goal = { x: bomb.pos.x, y: bomb.pos.y, z: bomb.pos.z };
+        goalKey = 'planted';
       } else if (isCarrier) {
         goal = BOMB_SITES[bomb.targetSite];
+        goalKey = `site_${bomb.targetSite}`;
       } else if (bot.team === 'T' && bomb.state === 'dropped') {
-        goal = { x: bomb.pos.x, z: bomb.pos.z };
+        goal = { x: bomb.pos.x, y: bomb.pos.y, z: bomb.pos.z };
+        goalKey = 'dropped';
+      } else if (bot.lastSeenPos) {
+        goal = { x: bot.lastSeenPos.x, y: bot.lastSeenPos.y, z: bot.lastSeenPos.z };
+        goalKey = `seen_${Math.round(goal.x)}_${Math.round(goal.z)}`;
       }
 
-      const dx = goal.x - bot.pos.x;
-      const dz = goal.z - bot.pos.z;
-      const d = Math.hypot(dx, dz);
-      if (d < 2.2) {
-        if (!isCarrier && bomb.state !== 'planted') {
-          bot.targetWp = WAYPOINTS[Math.floor(Math.random() * WAYPOINTS.length)];
+      const distToGoal = Math.hypot(goal.x - bot.pos.x, goal.z - bot.pos.z);
+      if (distToGoal < 2.2 && Math.abs((goal.y ?? bot.pos.y) - bot.pos.y) < 1.6) {
+        if (bot.lastSeenPos && goalKey.startsWith('seen_')) {
+          bot.lastSeenPos = null;
+          bot.lastSeenTimer = 0;
+        } else if (!isCarrier && bomb.state !== 'planted' && !(bot.team === 'T' && bomb.state === 'dropped')) {
+          bot.targetWp = pickRandomReachableGoal();
+          bot.path = [];
+          bot.lastGoalKey = '';
+          bot.stuckCount = 0;
         }
       } else {
-        bot.yaw = Math.atan2(-dx, -dz);
-        moveVec.set((dx / d) * moveSpeed, 0, (dz / d) * moveSpeed);
+        bot.repathTimer = (bot.repathTimer || 0) - dt;
+        if (!bot.path || bot.path.length === 0 || bot.lastGoalKey !== goalKey || bot.repathTimer <= 0) {
+          bot.path = findBotPath(bot.pos, goal);
+          bot.pathIdx = 0;
+          bot.lastGoalKey = goalKey;
+          bot.repathTimer = 2.6 + Math.random() * 1.4;
+        }
+
+        // Advance along A* path waypoints
+        while (bot.pathIdx < bot.path.length - 1) {
+          const wp = bot.path[bot.pathIdx];
+          if (Math.hypot(wp.x - bot.pos.x, wp.z - bot.pos.z) < 1.55 && Math.abs((wp.y ?? bot.pos.y) - bot.pos.y) < 1.35) {
+            bot.pathIdx++;
+          } else {
+            break;
+          }
+        }
+
+        if ((bot.unstuckTimer || 0) > 0) {
+          // Execute smart lateral sidestep away from obstacle
+          bot.unstuckTimer -= dt;
+          moveVec.copy(bot.unstuckVec).multiplyScalar(moveSpeed * 0.9);
+          bot.yaw = Math.atan2(-moveVec.x, -moveVec.z);
+        } else {
+          const steer = bot.path[bot.pathIdx] || goal;
+          const dx = steer.x - bot.pos.x;
+          const dz = steer.z - bot.pos.z;
+          const d = Math.hypot(dx, dz);
+          if (d > 0.15) {
+            bot.yaw = Math.atan2(-dx, -dz);
+            moveVec.set((dx / d) * moveSpeed, 0, (dz / d) * moveSpeed);
+
+            // Light front-whisker steering around crate/corner lips
+            const waist = new THREE.Vector3(bot.pos.x, bot.pos.y + 1.0, bot.pos.z);
+            const fwdX = dx / d, fwdZ = dz / d;
+            if (raycastMap(waist.x, waist.y, waist.z, fwdX, 0, fwdZ, 1.45) < 1.2) {
+              const leftX = -fwdZ, leftZ = fwdX;
+              const lClr = raycastMap(waist.x, waist.y, waist.z, leftX, 0, leftZ, 3.2);
+              const rClr = raycastMap(waist.x, waist.y, waist.z, -leftX, 0, -leftZ, 3.2);
+              const side = lClr >= rClr ? 1 : -1;
+              moveVec.set((fwdX * 0.35 + leftX * side * 0.9) * moveSpeed, 0, (fwdZ * 0.35 + leftZ * side * 0.9) * moveSpeed);
+            }
+          }
+        }
+
+        // Stuck detection & automatic recovery
+        bot.stuckTimer = (bot.stuckTimer || 0) + dt;
+        if (!bot.lastStuckPos) bot.lastStuckPos = bot.pos.clone();
+        if (bot.stuckTimer >= 0.55) {
+          const moved = Math.hypot(bot.pos.x - bot.lastStuckPos.x, bot.pos.z - bot.lastStuckPos.z);
+          bot.stuckTimer = 0;
+          bot.lastStuckPos.copy(bot.pos);
+          if (moved < 0.45 && moveVec.lengthSq() > 0.5) {
+            bot.stuckCount = (bot.stuckCount || 0) + 1;
+            const waist = new THREE.Vector3(bot.pos.x, bot.pos.y + 1.0, bot.pos.z);
+            const fwdX = -Math.sin(bot.yaw), fwdZ = -Math.cos(bot.yaw);
+            const lX = -fwdZ, lZ = fwdX;
+            const lClr = raycastMap(waist.x, waist.y, waist.z, lX, 0, lZ, 4.0);
+            const rClr = raycastMap(waist.x, waist.y, waist.z, -lX, 0, -lZ, 4.0);
+            const side = (lClr >= rClr ? 1 : -1) * (bot.stuckCount % 2 === 0 ? -1 : 1);
+            bot.unstuckVec = new THREE.Vector3(lX * side - fwdX * 0.35, 0, lZ * side - fwdZ * 0.35).normalize();
+            bot.unstuckTimer = 0.55;
+            bot.repathTimer = 0;
+            if (bot.stuckCount >= 2 && !isCarrier && bomb.state !== 'planted') {
+              bot.targetWp = pickRandomReachableGoal();
+              bot.lastGoalKey = '';
+              bot.path = [];
+              bot.stuckCount = 0;
+            }
+          } else {
+            bot.stuckCount = Math.max(0, (bot.stuckCount || 0) - 1);
+          }
+        }
+      }
+    }
+
+    // Soft bot-to-bot separation so teammates don't body-block each other in doorways/stairs
+    for (const o of entities.values()) {
+      if (o.id === bot.id || !o.isBot || !o.alive || o.banned) continue;
+      if (Math.abs(o.pos.y - bot.pos.y) > 1.4) continue;
+      const sx = bot.pos.x - o.pos.x;
+      const sz = bot.pos.z - o.pos.z;
+      const sd = Math.hypot(sx, sz);
+      if (sd > 0.01 && sd < 1.25) {
+        const push = (1.25 - sd) * 3.8;
+        moveVec.x += (sx / sd) * push;
+        moveVec.z += (sz / sd) * push;
       }
     }
 
