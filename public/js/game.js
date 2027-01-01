@@ -14,6 +14,9 @@ import { NetClient } from './net.js';
 // ================== WEAPON SPECS ==================
 const WEAPONS = {
   ak47:   { id: 'ak47',   name: 'AK-47',  dmg: 34, hsMult: 3.1, rpm: 600, mag: 30, reserve: 90, reload: 1.5, spread: 0.022, recoil: 0.026, range: 95, auto: true,  color: 0x6b4423 },
+  fcar:   { id: 'fcar',   name: 'FCAR',   dmg: 28, hsMult: 2.8, rpm: 560, mag: 25, reserve: 75, reload: 1.65,spread: 0.012, recoil: 0.017, bloomMult: 0.42, range: 100, armorAbsorb: 0.42, auto: true, color: 0x1b1e23 },
+  lewis:  { id: 'lewis',  name: 'LEWIS',  dmg: 26, hsMult: 2.2, rpm: 520, mag: 47, reserve: 141,reload: 2.65,spread: 0.028, recoil: 0.024, bloomMult: 0.45, range: 82,  armorAbsorb: 0.42, moveMult: 0.88, auto: true, color: 0x1b1e23 },
+  lh1:    { id: 'lh1',    name: 'LH1',    dmg: 48, hsMult: 2.3, rpm: 275, mag: 15, reserve: 60, reload: 1.85,spread: 0.008, adsSpread: 0.002, recoil: 0.036, range: 112, armorAbsorb: 0.36, auto: false, color: 0x1c1f24 },
   m11:    { id: 'm11',    name: 'M11',    dmg: 22, hsMult: 2.2, rpm: 1080,mag: 32, reserve: 128,reload: 1.55,spread: 0.042, recoil: 0.017, range: 42, falloffStart: 8, falloffEnd: 36, minFalloff: 0.30, armorAbsorb: 0.72, auto: true,  color: 0x1b1e23 },
   p90:    { id: 'p90',    name: 'P90',    dmg: 24, hsMult: 2.3, rpm: 860, mag: 50, reserve: 100,reload: 1.9, spread: 0.021, airSpread: 0.01, recoil: 0.015, bloomMult: 0.32, range: 62, falloffStart: 18, falloffEnd: 54, minFalloff: 0.55, armorAbsorb: 0.60, auto: true,  color: 0x1a1d22 },
   shotgun:{ id: 'shotgun',name: 'DB SHOTGUN', dmg: 18, pellets: 8, hsMult: 1.8, rpm: 280, mag: 2, reserve: 24, reload: 1.75, spread: 0.085, recoil: 0.09, range: 28, falloffStart: 6, falloffEnd: 24, minFalloff: 0.22, armorAbsorb: 0.48, auto: false, color: 0x1f2329 },
@@ -105,6 +108,8 @@ const textures = createTextures(THREE);
 buildMapMeshes(THREE, scene, textures);
 const vfx = new VfxManager(THREE, scene);
 let isScoped = false;
+let isAds = false;
+let adsBlend = 0;
 let walkBob = 0;
 let drawAnim = 1;
 let slashAnim = 0;
@@ -130,20 +135,34 @@ function updateViewmodelMesh(wpnId) {
   vm.setTeam(player.team);
 }
 
-// Buyable Weapons & Gear catalog
+const BUY_CATEGORIES = [
+  'PISTOLS',
+  'SMGs',
+  'SHOTGUNS',
+  'RIFLES',
+  'MARKSMAN & SNIPERS',
+  'HEAVY / LMG',
+  'GRENADES',
+  'GEAR'
+];
+
+// Buyable Weapons & Gear catalog (grouped by category & sorted cheapest -> highest price!)
 const SHOP_ITEMS = [
-  { id: 'ak47',      type: 'weapon', name: 'AK-47 Rifle',     price: 2400, desc: 'Iconic high-damage automatic rifle. 1-tap headshots! [1]' },
-  { id: 'm11',       type: 'weapon', name: 'M11 SMG',         price: 1250, desc: 'Suppressed 1080 RPM SMG. Shreds close-range unarmored, weak vs Kevlar & range! [1]' },
-  { id: 'p90',       type: 'weapon', name: 'P90 SMG',         price: 2100, desc: '50-rd bullpup SMG. High ROF, sharp running accuracy, mid range & solid vs Kevlar! [1]' },
-  { id: 'shotgun',   type: 'weapon', name: 'Double Barrel Shotgun', price: 1600, desc: '8-pellet sawed-off break-action blast. Devastating up close, 2 shells! [1]' },
-  { id: 'awp',       type: 'weapon', name: 'AWP Sniper',      price: 4200, desc: 'Heavy bolt-action sniper. One-shot body kill anywhere. [1]' },
-  { id: 'deagle',    type: 'weapon', name: 'Desert Eagle',    price: 0,    desc: 'Starter heavy pistol. Always free in your inventory. [2]' },
-  { id: 'armor',     type: 'gear',   name: 'Kevlar + Helmet', price: 800,  desc: '100 Armor. Absorbs 45% of incoming bullet damage.' },
-  { id: 'defusekit', type: 'gear',   name: 'Defuse Kit (CT)', price: 400,  desc: 'Cuts C4 defuse time from 4.5s down to 2.5s!' },
-  { id: 'he',        type: 'grenade',name: 'HE Hand Grenade', price: 300,  desc: 'M67 frag grenade. Bounces off walls and explodes for splash damage! [4]' },
-  { id: 'flash',     type: 'grenade',name: 'M-84 Flashbang',  price: 200,  desc: 'Blinds enemies & bots looking at it with a whiteout flash & ring! [4]' },
-  { id: 'smoke',     type: 'grenade',name: 'Smoke Grenade',   price: 300,  desc: 'Thick billowing smoke cloud that blocks vision & bots for 14s! [4]' },
-  { id: 'pyro',      type: 'grenade',name: 'Pyro Grenade',    price: 400,  desc: 'Shatters on impact into a burning fire pool (36 DPS, 7.5s)! [4]' }
+  { id: 'deagle',    category: 'PISTOLS',             type: 'weapon', name: 'Desert Eagle',          price: 0,    desc: 'Starter heavy pistol. Always free in your inventory. [2]' },
+  { id: 'm11',       category: 'SMGs',                type: 'weapon', name: 'M11 SMG',               price: 1250, desc: 'Suppressed 1080 RPM SMG. Close range, 28% HP thru Kevlar. [1]' },
+  { id: 'p90',       category: 'SMGs',                type: 'weapon', name: 'P90 SMG',               price: 2100, desc: '50-rd bullpup SMG. High ROF, sharp running accuracy, mid range, 40% thru Kevlar. [1]' },
+  { id: 'shotgun',   category: 'SHOTGUNS',            type: 'weapon', name: 'Double Barrel Shotgun', price: 1600, desc: '8-pellet sawed-off break-action blast. Devastating up close, 2 shells! [1]' },
+  { id: 'ak47',      category: 'RIFLES',              type: 'weapon', name: 'AK-47 Rifle',           price: 2400, desc: 'Iconic high-damage automatic rifle. 1-tap headshots! [1]' },
+  { id: 'fcar',      category: 'RIFLES',              type: 'weapon', name: 'FCAR Rifle',            price: 2500, desc: 'Tight-recoil tactical rifle w/ holo sight. 25-rd mag & crisp accuracy! [1]' },
+  { id: 'lh1',       category: 'MARKSMAN & SNIPERS',  type: 'weapon', name: 'LH1 DMR',               price: 2900, desc: 'Semi-auto battle rifle w/ usable Right-Click iron sights! High punch & pen. [1]' },
+  { id: 'awp',       category: 'MARKSMAN & SNIPERS',  type: 'weapon', name: 'AWP Sniper',            price: 4200, desc: 'Heavy bolt-action sniper. One-shot body kill anywhere. [1]' },
+  { id: 'lewis',     category: 'HEAVY / LMG',         type: 'weapon', name: 'Lewis Gun LMG',         price: 3400, desc: '47-rd pan-mag LMG w/ cooling shroud. Heavy suppression, slightly slower walk! [1]' },
+  { id: 'flash',     category: 'GRENADES',            type: 'grenade',name: 'M-84 Flashbang',        price: 200,  desc: 'Blinds enemies & bots looking at it with a whiteout flash & ring! [4]' },
+  { id: 'he',        category: 'GRENADES',            type: 'grenade',name: 'HE Hand Grenade',       price: 300,  desc: 'M67 frag grenade. Bounces off walls and explodes for splash damage! [4]' },
+  { id: 'smoke',     category: 'GRENADES',            type: 'grenade',name: 'Smoke Grenade',         price: 300,  desc: 'Thick billowing smoke cloud that blocks vision & bots for 14s! [4]' },
+  { id: 'pyro',      category: 'GRENADES',            type: 'grenade',name: 'Pyro Grenade',          price: 400,  desc: 'Shatters on impact into a burning fire pool (~37 DPS, 7.5s)! [4]' },
+  { id: 'defusekit', category: 'GEAR',                type: 'gear',   name: 'Defuse Kit (CT)',       price: 400,  desc: 'Cuts C4 defuse time from 4.5s down to 2.5s!' },
+  { id: 'armor',     category: 'GEAR',                type: 'gear',   name: 'Kevlar + Helmet',       price: 800,  desc: '100 Armor. Absorbs 45% of standard bullet damage.' }
 ];
 
 // Tracers routed through pooled VFX manager
@@ -183,8 +202,8 @@ const player = {
   grounded: true,
   crouch: false,
   weapon: 'deagle',
-  ammo: { ak47: 30, m11: 32, p90: 50, shotgun: 2, awp: 10, deagle: 7, knife: 99, he: 0, flash: 0, smoke: 0, pyro: 0 },
-  reserve: { ak47: 90, m11: 128, p90: 100, shotgun: 24, awp: 30, deagle: 35, knife: 0, he: 0, flash: 0, smoke: 0, pyro: 0 },
+  ammo: { ak47: 30, fcar: 25, lewis: 47, lh1: 15, m11: 32, p90: 50, shotgun: 2, awp: 10, deagle: 7, knife: 99, he: 0, flash: 0, smoke: 0, pyro: 0 },
+  reserve: { ak47: 90, fcar: 75, lewis: 141, lh1: 60, m11: 128, p90: 100, shotgun: 24, awp: 30, deagle: 35, knife: 0, he: 0, flash: 0, smoke: 0, pyro: 0 },
   reloading: 0,
   fireCd: 0,
   bloom: 0,
@@ -577,7 +596,7 @@ function setBrowserTab(tab) {
   else renderBuyMenu();
 }
 
-const PRIMARY_WEAPONS = ['ak47', 'awp', 'm11', 'p90', 'shotgun'];
+const PRIMARY_WEAPONS = ['ak47', 'fcar', 'lewis', 'lh1', 'awp', 'm11', 'p90', 'shotgun'];
 let buyHistory = [];
 
 function canUndoPurchase(entry) {
@@ -658,71 +677,82 @@ function renderBuyMenu() {
   const ownedPrimary = PRIMARY_WEAPONS.find((id) => player.ownedWeapons.has(id)) || null;
   updateUndoButton();
 
-  for (const item of SHOP_ITEMS) {
-    if (item.id === 'defusekit' && player.team !== 'CT') continue;
-    const isOwned = (item.type === 'weapon' && player.ownedWeapons.has(item.id)) ||
-                    (item.type === 'grenade' && (player.ammo[item.id] || 0) >= 1) ||
-                    (item.id === 'armor' && player.armor >= 100) ||
-                    (item.id === 'defusekit' && player.hasDefuseKit);
-    const slotFull = item.type === 'weapon' && item.id !== 'deagle' && !!ownedPrimary && !isOwned;
-    const canAfford = player.money >= item.price;
+  for (const cat of BUY_CATEGORIES) {
+    const items = SHOP_ITEMS
+      .filter(item => item.category === cat && !(item.id === 'defusekit' && player.team !== 'CT'))
+      .sort((a, b) => a.price - b.price);
+    if (items.length === 0) continue;
 
-    const btnLabel = isOwned
-      ? '✔ OWNED / EQUIPPED'
-      : (slotFull
-          ? `SLOT FULL (${WEAPONS[ownedPrimary].name})`
-          : (canAfford ? 'BUY — $' + item.price : 'NEED $' + (item.price - player.money)));
+    const header = document.createElement('div');
+    header.className = 'buy-category-header';
+    header.textContent = `// ${cat}`;
+    grid.appendChild(header);
 
-    const card = document.createElement('div');
-    card.className = 'cheat-card' + (isOwned ? ' active' : '');
-    card.innerHTML = `
-      <div class="cheat-card-top">
-        <span class="cheat-name">${item.name}</span>
-        <span class="price-tag">${item.price === 0 ? 'FREE' : '$' + item.price}</span>
-      </div>
-      <div class="cheat-desc">${item.desc}</div>
-      <button class="cheat-btn ${isOwned ? 'on' : (!slotFull && canAfford ? 'dl' : 'broke')}" id="buybtn-${item.id}" ${slotFull ? 'disabled' : ''}>
-        ${btnLabel}
-      </button>
-    `;
-    grid.appendChild(card);
+    for (const item of items) {
+      const isOwned = (item.type === 'weapon' && player.ownedWeapons.has(item.id)) ||
+                      (item.type === 'grenade' && (player.ammo[item.id] || 0) >= 1) ||
+                      (item.id === 'armor' && player.armor >= 100) ||
+                      (item.id === 'defusekit' && player.hasDefuseKit);
+      const slotFull = item.type === 'weapon' && item.id !== 'deagle' && !!ownedPrimary && !isOwned;
+      const canAfford = player.money >= item.price;
 
-    card.querySelector(`#buybtn-${item.id}`).onclick = () => {
-      if (isOwned) {
-        if (item.type === 'weapon') switchWeapon(item.id);
-        return;
-      }
-      if (slotFull) {
-        addChat('WARN', `Primary slot full! You can only carry 1 gun besides the Desert Eagle (${WEAPONS[ownedPrimary].name}).`, 'WARN');
-        return;
-      }
-      if (!canAfford) return;
-      player.money -= item.price;
-      sound.playToggle(true);
-      const prevArmor = player.armor;
-      if (item.type === 'weapon') {
-        player.ownedWeapons.add(item.id);
-        player.ammo[item.id] = WEAPONS[item.id].mag;
-        player.reserve[item.id] = WEAPONS[item.id].reserve;
-        switchWeapon(item.id);
-        addChat('SYS', `[BUY] Purchased ${item.name} for $${item.price}!`, 'SYS');
-      } else if (item.type === 'grenade') {
-        player.ownedWeapons.add(item.id);
-        player.ammo[item.id] = 1;
-        switchWeapon(item.id);
-        addChat('SYS', `[BUY] Purchased ${item.name}! Press [4] & Left-Click to throw.`, 'SYS');
-      } else if (item.id === 'armor') {
-        player.armor = 100;
-        addChat('SYS', `[BUY] Purchased Kevlar + Helmet!`, 'SYS');
-      } else if (item.id === 'defusekit') {
-        player.hasDefuseKit = true;
-        addChat('SYS', `[BUY] Purchased Defuse Kit! (2.5s defuse)`, 'SYS');
-      }
-      if (item.price > 0) {
-        buyHistory.push({ id: item.id, name: item.name, type: item.type, price: item.price, prevArmor });
-      }
-      renderBuyMenu();
-    };
+      const btnLabel = isOwned
+        ? '✔ OWNED / EQUIPPED'
+        : (slotFull
+            ? `SLOT FULL (${WEAPONS[ownedPrimary].name})`
+            : (canAfford ? 'BUY — $' + item.price : 'NEED $' + (item.price - player.money)));
+
+      const card = document.createElement('div');
+      card.className = 'cheat-card' + (isOwned ? ' active' : '');
+      card.innerHTML = `
+        <div class="cheat-card-top">
+          <span class="cheat-name">${item.name}</span>
+          <span class="price-tag">${item.price === 0 ? 'FREE' : '$' + item.price}</span>
+        </div>
+        <div class="cheat-desc">${item.desc}</div>
+        <button class="cheat-btn ${isOwned ? 'on' : (!slotFull && canAfford ? 'dl' : 'broke')}" id="buybtn-${item.id}" ${slotFull ? 'disabled' : ''}>
+          ${btnLabel}
+        </button>
+      `;
+      grid.appendChild(card);
+
+      card.querySelector(`#buybtn-${item.id}`).onclick = () => {
+        if (isOwned) {
+          if (item.type === 'weapon') switchWeapon(item.id);
+          return;
+        }
+        if (slotFull) {
+          addChat('WARN', `Primary slot full! You can only carry 1 gun besides the Desert Eagle (${WEAPONS[ownedPrimary].name}).`, 'WARN');
+          return;
+        }
+        if (!canAfford) return;
+        player.money -= item.price;
+        sound.playToggle(true);
+        const prevArmor = player.armor;
+        if (item.type === 'weapon') {
+          player.ownedWeapons.add(item.id);
+          player.ammo[item.id] = WEAPONS[item.id].mag;
+          player.reserve[item.id] = WEAPONS[item.id].reserve;
+          switchWeapon(item.id);
+          addChat('SYS', `[BUY] Purchased ${item.name} for $${item.price}!`, 'SYS');
+        } else if (item.type === 'grenade') {
+          player.ownedWeapons.add(item.id);
+          player.ammo[item.id] = 1;
+          switchWeapon(item.id);
+          addChat('SYS', `[BUY] Purchased ${item.name}! Press [4] & Left-Click to throw.`, 'SYS');
+        } else if (item.id === 'armor') {
+          player.armor = 100;
+          addChat('SYS', `[BUY] Purchased Kevlar + Helmet!`, 'SYS');
+        } else if (item.id === 'defusekit') {
+          player.hasDefuseKit = true;
+          addChat('SYS', `[BUY] Purchased Defuse Kit! (2.5s defuse)`, 'SYS');
+        }
+        if (item.price > 0) {
+          buyHistory.push({ id: item.id, name: item.name, type: item.type, price: item.price, prevArmor });
+        }
+        renderBuyMenu();
+      };
+    }
   }
 }
 
@@ -882,8 +912,8 @@ function respawnLocal() {
   const savedFlash = player.ammo.flash || 0;
   const savedSmoke = player.ammo.smoke || 0;
   const savedPyro = player.ammo.pyro || 0;
-  player.ammo = { ak47: 30, m11: 32, p90: 50, shotgun: 2, awp: 10, deagle: 7, knife: 99, he: savedHe, flash: savedFlash, smoke: savedSmoke, pyro: savedPyro };
-  player.reserve = { ak47: 90, m11: 128, p90: 100, shotgun: 24, awp: 30, deagle: 35, knife: 0, he: 0, flash: 0, smoke: 0, pyro: 0 };
+  player.ammo = { ak47: 30, fcar: 25, lewis: 47, lh1: 15, m11: 32, p90: 50, shotgun: 2, awp: 10, deagle: 7, knife: 99, he: savedHe, flash: savedFlash, smoke: savedSmoke, pyro: savedPyro };
+  player.reserve = { ak47: 90, fcar: 75, lewis: 141, lh1: 60, m11: 128, p90: 100, shotgun: 24, awp: 30, deagle: 35, knife: 0, he: 0, flash: 0, smoke: 0, pyro: 0 };
   flashBlindTimer = 0;
   $('flashbang-overlay').style.opacity = '0';
   $('death-banner').classList.add('hidden');
@@ -912,11 +942,14 @@ function spawnBot(team, name, secretCheats = []) {
     banned: false,
     weapon: (() => {
       const r = Math.random();
-      if (r < 0.16) return 'awp';
-      if (r < 0.3) return 'm11';
-      if (r < 0.44) return 'p90';
-      if (r < 0.56) return 'shotgun';
-      if (r < 0.72) return 'deagle';
+      if (r < 0.12) return 'awp';
+      if (r < 0.22) return 'lh1';
+      if (r < 0.34) return 'lewis';
+      if (r < 0.48) return 'fcar';
+      if (r < 0.6) return 'm11';
+      if (r < 0.72) return 'p90';
+      if (r < 0.82) return 'shotgun';
+      if (r < 0.9) return 'deagle';
       return 'ak47';
     })(),
     fireCd: 0.6 + Math.random() * 0.6,
@@ -1409,7 +1442,7 @@ function fireWeapon() {
 
   const noRecoil = player.activeCheats.has('norecoil');
   const { eye, dir: baseDir } = getAimRay();
-  const baseSpread = noRecoil ? 0 : (w.spread + player.bloom + (player.grounded ? 0 : (w.airSpread ?? 0.04)));
+  const baseSpread = noRecoil ? 0 : (((isAds && w.adsSpread !== undefined) ? w.adsSpread : w.spread) + player.bloom + (player.grounded ? 0 : (w.airSpread ?? 0.04)));
   const pellets = w.pellets || 1;
   const bigHead = player.activeCheats.has('bighead');
 
@@ -1466,8 +1499,8 @@ function fireWeapon() {
       const startTracer = eye.clone().addScaledVector(dir, 0.7).add(new THREE.Vector3(0, -0.1, 0));
       spawnTracer(startTracer, hitPoint, player.activeCheats.has('aimbot') ? 0xff4444 : 0xffe066);
       if (p === 0) {
-        vfx.triggerMuzzleLight(startTracer, 0xffc857, w.id === 'awp' ? 9.5 : (w.id === 'shotgun' ? 8.8 : (w.id === 'm11' ? 2.4 : (w.id === 'p90' ? 4.2 : 5.5))), w.id === 'm11' ? 0.035 : 0.055);
-        vfx.addTrauma(w.id === 'awp' ? 0.34 : (w.id === 'shotgun' ? 0.32 : (w.id === 'deagle' ? 0.18 : (w.id === 'm11' ? 0.045 : (w.id === 'p90' ? 0.055 : 0.08)))));
+        vfx.triggerMuzzleLight(startTracer, 0xffc857, w.id === 'awp' ? 9.5 : (w.id === 'shotgun' ? 8.8 : (w.id === 'm11' ? 2.4 : (w.id === 'p90' ? 4.2 : (w.id === 'lh1' ? 7.2 : 5.5)))), w.id === 'm11' ? 0.035 : 0.055);
+        vfx.addTrauma(w.id === 'awp' ? 0.34 : (w.id === 'shotgun' ? 0.32 : (w.id === 'lh1' ? 0.16 : (w.id === 'deagle' ? 0.18 : (w.id === 'm11' ? 0.045 : (w.id === 'p90' ? 0.055 : (w.id === 'fcar' ? 0.055 : 0.08)))))));
       }
       if (bestDist < w.range) {
         vfx.spawnImpact(hitPoint, !!hitEnt, hitEnt ? (pellets > 1 ? 3 : 8) : (pellets > 1 ? 3 : 6));
@@ -1556,6 +1589,7 @@ function startReload() {
   if (w.id === 'knife' || w.id === 'he' || w.id === 'flash' || w.id === 'smoke' || w.id === 'pyro' || player.reloading > 0) return;
   if (player.ammo[w.id] >= w.mag || player.reserve[w.id] <= 0) return;
   isScoped = false;
+  isAds = false;
   $('awp-scope').classList.add('hidden');
   player.reloading = w.reload;
   reloadSfxStage = 0;
@@ -2197,6 +2231,8 @@ gameCanvas.addEventListener('mousedown', (e) => {
   } else if (e.button === 2 && player.weapon === 'awp' && player.alive) {
     isScoped = !isScoped;
     $('awp-scope').classList.toggle('hidden', !isScoped);
+  } else if (e.button === 2 && player.weapon === 'lh1' && player.alive && player.reloading <= 0) {
+    isAds = !isAds;
   }
 });
 window.addEventListener('mouseup', (e) => {
@@ -2206,7 +2242,9 @@ window.addEventListener('mouseup', (e) => {
 window.addEventListener('mousemove', (e) => {
   if (!pointerLocked || !inGame || settingsOpen) return;
   const baseSens = 0.0022 * userPrefs.sens;
-  const sens = (isScoped && player.weapon === 'awp') ? baseSens * userPrefs.scopeSens : baseSens;
+  const sens = (isScoped && player.weapon === 'awp')
+    ? baseSens * userPrefs.scopeSens
+    : ((isAds && player.weapon === 'lh1') ? baseSens * Math.min(1, userPrefs.scopeSens + 0.18) : baseSens);
   const ySign = userPrefs.invertY ? -1 : 1;
   player.yaw -= e.movementX * sens;
   player.pitch = Math.max(-Math.PI / 2 + 0.06, Math.min(Math.PI / 2 - 0.06, player.pitch - e.movementY * sens * ySign));
@@ -2392,7 +2430,7 @@ function cycleGrenade() {
   }
 }
 
-const WEAPON_ORDER = ['ak47', 'awp', 'm11', 'p90', 'shotgun', 'deagle', 'knife', 'he', 'flash', 'smoke', 'pyro'];
+const WEAPON_ORDER = ['ak47', 'fcar', 'lewis', 'lh1', 'awp', 'm11', 'p90', 'shotgun', 'deagle', 'knife', 'he', 'flash', 'smoke', 'pyro'];
 let lastWheelSwap = 0;
 
 window.addEventListener('wheel', (e) => {
@@ -2427,6 +2465,7 @@ function switchWeapon(wId) {
     return;
   }
   isScoped = false;
+  isAds = false;
   $('awp-scope').classList.add('hidden');
   player.weapon = wId;
   player.reloading = 0;
@@ -3436,7 +3475,7 @@ function updatePlayer(dt) {
   crouchAmount += ((player.crouch ? 1 : 0) - crouchAmount) * Math.min(1, dt * 12);
   const walking = canMove && isBindDown('walk');
   const hasSpeed = player.activeCheats.has('speedhack');
-  const baseSpeed = player.crouch ? 3.8 : (walking ? 4.5 : 7.8);
+  const baseSpeed = (player.crouch ? 3.8 : (walking ? 4.5 : 7.8)) * (WEAPONS[player.weapon]?.moveMult ?? 1.0);
   const maxSpeed = baseSpeed * (hasSpeed ? 1.8 : 1.0);
 
   const bhop = player.activeCheats.has('bhop');
@@ -3582,8 +3621,12 @@ function updatePlayer(dt) {
   const sx = (Math.random() - 0.5) * 0.08 * shake;
   const sy = (Math.random() - 0.5) * 0.08 * shake;
 
+  const targetAds = (isAds && player.weapon === 'lh1' && player.reloading <= 0 && player.alive) ? 1 : 0;
+  adsBlend = THREE.MathUtils.lerp(adsBlend, targetAds, Math.min(1, dt * 16));
   const bhopBoostFov = (bhop && speedHoriz > 8.5) ? Math.min(10, (speedHoriz - 8.5) * 1.1) : 0;
-  const targetFov = (isScoped && player.weapon === 'awp') ? 26 : ((hasSpeed ? 84 : 75) + bhopBoostFov);
+  const targetFov = (isScoped && player.weapon === 'awp')
+    ? 26
+    : THREE.MathUtils.lerp((hasSpeed ? 84 : 75) + bhopBoostFov, 50, adsBlend);
   camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, Math.min(1, dt * 14));
   camera.updateProjectionMatrix();
 
@@ -3629,21 +3672,22 @@ function updatePlayer(dt) {
     if (reloadSfxStage === 2 && reloadP >= 0.78) { reloadSfxStage = 3; sound.playBoltRack(); }
   }
 
-  vmGroup.position.x = 0.3 + bobX * 0.55;
-  vmGroup.position.z = -0.44 + player.vmKick;
-  vmGroup.position.y = -0.24 + player.vmKick * 0.35 + bobY * 0.55;
+  const swayScale = 1 - adsBlend * 0.86;
+  vmGroup.position.x = THREE.MathUtils.lerp(0.3 + bobX * 0.55, 0.0 + bobX * 0.08, adsBlend);
+  vmGroup.position.z = THREE.MathUtils.lerp(-0.44 + player.vmKick, -0.30 + player.vmKick * 0.45, adsBlend);
+  vmGroup.position.y = THREE.MathUtils.lerp(-0.24 + player.vmKick * 0.35 + bobY * 0.55, -0.072 + player.vmKick * 0.1 + bobY * 0.08, adsBlend);
   vm.animate({
     reloadP,
     isReloading: player.reloading > 0,
-    kick: player.vmKick,
+    kick: player.vmKick * (1 - adsBlend * 0.5),
     drawP: drawAnim,
     slashP: slashAnim,
-    swayX,
-    swayY,
-    turnRoll,
-    strafeTilt: strafeTilt * 1.6,
-    landDip: landDip * 0.45,
-    breath: Math.sin(animClock * 1.9)
+    swayX: swayX * swayScale,
+    swayY: swayY * swayScale,
+    turnRoll: turnRoll * swayScale,
+    strafeTilt: strafeTilt * 1.6 * swayScale,
+    landDip: landDip * 0.45 * swayScale,
+    breath: Math.sin(animClock * 1.9) * swayScale
   });
 
   // Send state to multiplayer server
@@ -3746,19 +3790,21 @@ function drawEspAndCrosshair() {
     }
   }
 
-  // Dynamic CS Crosshair (uses user Settings preferences!)
+  // Dynamic CS Crosshair (hidden while aiming down LH1 physical iron sights!)
   const cx = w / 2;
   const cy = h / 2;
-  const gap = userPrefs.chGap + (player.activeCheats.has('norecoil') ? 0 : player.bloom * 180);
-  const len = userPrefs.chSize;
-  espCtx.strokeStyle = userPrefs.chColor;
-  espCtx.lineWidth = 2;
-  espCtx.beginPath();
-  espCtx.moveTo(cx - gap - len, cy); espCtx.lineTo(cx - gap, cy);
-  espCtx.moveTo(cx + gap, cy); espCtx.lineTo(cx + gap + len, cy);
-  espCtx.moveTo(cx, cy - gap - len); espCtx.lineTo(cx, cy - gap);
-  espCtx.moveTo(cx, cy + gap); espCtx.lineTo(cx, cy + gap + len);
-  espCtx.stroke();
+  if (adsBlend < 0.6) {
+    const gap = userPrefs.chGap + (player.activeCheats.has('norecoil') ? 0 : player.bloom * 180);
+    const len = userPrefs.chSize;
+    espCtx.strokeStyle = userPrefs.chColor;
+    espCtx.lineWidth = 2;
+    espCtx.beginPath();
+    espCtx.moveTo(cx - gap - len, cy); espCtx.lineTo(cx - gap, cy);
+    espCtx.moveTo(cx + gap, cy); espCtx.lineTo(cx + gap + len, cy);
+    espCtx.moveTo(cx, cy - gap - len); espCtx.lineTo(cx, cy - gap);
+    espCtx.moveTo(cx, cy + gap); espCtx.lineTo(cx, cy + gap + len);
+    espCtx.stroke();
+  }
 
   // Hitmarker X
   if (player.hitmarker > 0) {

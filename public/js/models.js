@@ -811,6 +811,378 @@ export function buildWeaponProp(THREE, weaponId) {
       bridgeRear, bridgeFront, bridgeTop, hoodTop, sideRailL, sideRailR, opticLens, opticDot,
       bolt, barrel, muzzlePort, bore
     );
+  } else if (weaponId === 'fcar') {
+    // Matte-Black FN SCAR-H / FCAR Battle Rifle w/ Holographic Sight & Angled Foregrip ("THE FINALS ▲" edition!)
+    const bodyPoly = new THREE.MeshStandardMaterial({ color: 0x1b1e23, roughness: 0.66, metalness: 0.22, envMapIntensity: 0.85 });
+    const upperMat = new THREE.MeshStandardMaterial({ color: 0x22262d, roughness: 0.48, metalness: 0.56, envMapIntensity: 1.15 });
+    const badgeWhite = new THREE.MeshBasicMaterial({ color: 0xd9e4f2 });
+    const badgeBlue = new THREE.MeshBasicMaterial({ color: 0x2b6cb0 });
+
+    // Procedural "THE FINALS ▲" yellow side stencil
+    const fc = document.createElement('canvas');
+    fc.width = 256; fc.height = 64;
+    const fctx = fc.getContext('2d');
+    fctx.fillStyle = '#22262d';
+    fctx.fillRect(0, 0, 256, 64);
+    fctx.fillStyle = '#f5d01b';
+    fctx.font = 'bold 28px Arial, sans-serif';
+    fctx.textAlign = 'center';
+    fctx.textBaseline = 'middle';
+    fctx.fillText('THE FINALS ▲', 128, 34);
+    const fDecalTex = new THREE.CanvasTexture(fc);
+    fDecalTex.colorSpace = THREE.SRGBColorSpace;
+    const fDecalMat = new THREE.MeshStandardMaterial({ map: fDecalTex, roughness: 0.52, metalness: 0.3 });
+
+    // Monolithic squared SCAR upper receiver + top & side Picatinny rails
+    const upper = new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.068, 0.52), upperMat);
+    upper.position.set(0, 0.024, -0.06);
+    const topRail = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.012, 0.5), darkSteel);
+    topRail.position.set(0, 0.062, -0.06);
+    const sideRailL = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.022, 0.16), darkSteel);
+    sideRailL.position.set(-0.038, 0.016, -0.23);
+    const sideRailR = sideRailL.clone();
+    sideRailR.position.x = 0.038;
+    const lower = new THREE.Mesh(new THREE.BoxGeometry(0.062, 0.056, 0.25), bodyPoly);
+    lower.position.set(0, -0.028, 0.025);
+
+    const decalL = new THREE.Mesh(new THREE.PlaneGeometry(0.18, 0.038), fDecalMat);
+    decalL.rotation.y = -Math.PI / 2;
+    decalL.position.set(-0.035, 0.018, -0.02);
+    const decalR = new THREE.Mesh(new THREE.PlaneGeometry(0.18, 0.038), fDecalMat);
+    decalR.rotation.y = Math.PI / 2;
+    decalR.position.set(0.035, 0.018, -0.02);
+
+    // Animated side charging handle
+    const bolt = new THREE.Group();
+    const chKnob = new THREE.Mesh(new THREE.CylinderGeometry(0.0085, 0.0085, 0.032, 8), gunMetal);
+    chKnob.rotation.z = Math.PI / 2;
+    chKnob.position.set(-0.042, 0.036, -0.14);
+    bolt.add(chKnob);
+    parts.bolt = bolt;
+    parts.baseBoltZ = 0;
+
+    // Boxy Holographic Reflex Sight (EOTech style hood + rounded front housing + tinted lens)
+    const holoBase = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.024, 0.105), bodyPoly);
+    holoBase.position.set(0, 0.078, -0.04);
+    const holoFront = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.024, 0.044, 12), upperMat);
+    holoFront.rotation.x = Math.PI / 2;
+    holoFront.position.set(0, 0.088, -0.095);
+    const holoHoodL = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.048, 0.076), darkSteel);
+    holoHoodL.position.set(-0.024, 0.108, -0.03);
+    const holoHoodR = holoHoodL.clone();
+    holoHoodR.position.x = 0.024;
+    const holoHoodTop = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.009, 0.076), darkSteel);
+    holoHoodTop.position.set(0, 0.132, -0.03);
+    const holoLens = new THREE.Mesh(new THREE.PlaneGeometry(0.04, 0.038), lens);
+    holoLens.position.set(0, 0.108, -0.055);
+    const holoDot = new THREE.Mesh(new THREE.SphereGeometry(0.003, 6, 6), new THREE.MeshBasicMaterial({ color: 0xff3b3b }));
+    holoDot.position.set(0, 0.108, -0.054);
+
+    // Front/rear folding iron sights
+    const fSight = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.026, 0.022), darkSteel);
+    fSight.position.set(0, 0.074, -0.31);
+    const rSight = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.018, 0.024), darkSteel);
+    rSight.position.set(0, 0.072, 0.16);
+
+    // Long slender barrel, gas block & slotted muzzle brake
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.015, 0.28, 12), darkSteel);
+    barrel.rotation.x = Math.PI / 2;
+    barrel.position.set(0, 0.028, -0.45);
+    const gasBlock = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.042, 0.042), upperMat);
+    gasBlock.position.set(0, 0.03, -0.34);
+    const muzzle = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.017, 0.052, 10), gunMetal);
+    muzzle.rotation.x = Math.PI / 2;
+    muzzle.position.set(0, 0.028, -0.585);
+    const bore = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.016, 8), rubber);
+    bore.rotation.x = Math.PI / 2;
+    bore.position.set(0, 0.028, -0.61);
+
+    // Angled triangular foregrip under front rail
+    const afgFront = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.018, 0.095), bodyPoly);
+    afgFront.position.set(0, -0.024, -0.22);
+    afgFront.rotation.x = 0.26;
+    const afgRear = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.048, 0.024), bodyPoly);
+    afgRear.position.set(0, -0.036, -0.175);
+    afgRear.rotation.x = -0.38;
+
+    // Angled pistol grip & trigger guard
+    const grip = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.128, 0.06), bodyPoly);
+    grip.position.set(0, -0.095, 0.12);
+    grip.rotation.x = 0.34;
+    const tGuard = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.034, 0.065), darkSteel);
+    tGuard.position.set(0, -0.066, 0.055);
+
+    // Detachable straight boxy 25-round battle rifle magazine
+    const mag = new THREE.Group();
+    const magBody = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.155, 0.088), darkSteel);
+    const magRib = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.016, 0.094), rubber);
+    magRib.position.y = -0.072;
+    mag.add(magBody, magRib);
+    mag.position.set(0, -0.105, -0.042);
+    parts.mag = mag;
+    parts.baseMagY = -0.105;
+
+    // Signature chunky SCAR "UGG-boot" folding buttstock + stepped pad + small badge
+    const stockHinge = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.072, 0.042), darkSteel);
+    stockHinge.position.set(0, 0.014, 0.21);
+    const stockMain = new THREE.Mesh(new THREE.BoxGeometry(0.058, 0.068, 0.24), bodyPoly);
+    stockMain.position.set(0, 0.012, 0.34);
+    stockMain.rotation.x = -0.05;
+    const stockBoot = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.115, 0.075), bodyPoly);
+    stockBoot.position.set(0, -0.032, 0.445);
+    stockBoot.rotation.x = 0.16;
+    const buttPad = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.145, 0.022), rubber);
+    buttPad.position.set(0, -0.024, 0.478);
+    buttPad.rotation.x = 0.16;
+    const stW = new THREE.Mesh(new THREE.PlaneGeometry(0.032, 0.012), badgeWhite);
+    stW.rotation.y = Math.PI / 2;
+    stW.position.set(0.03, -0.008, 0.435);
+    const stB = new THREE.Mesh(new THREE.PlaneGeometry(0.032, 0.007), badgeBlue);
+    stB.rotation.y = Math.PI / 2;
+    stB.position.set(0.03, -0.017, 0.435);
+
+    g.add(
+      upper, topRail, sideRailL, sideRailR, lower, decalL, decalR, bolt,
+      holoBase, holoFront, holoHoodL, holoHoodR, holoHoodTop, holoLens, holoDot,
+      fSight, rSight, barrel, gasBlock, muzzle, bore,
+      afgFront, afgRear, grip, tGuard, mag,
+      stockHinge, stockMain, stockBoot, buttPad, stW, stB
+    );
+  } else if (weaponId === 'lewis') {
+    // Matte-Black Lewis Gun LMG w/ Cooling Shroud, Radial Fins, Pan Mag & Bipod ("THE FINALS ▲" edition!)
+    const bodyMat = new THREE.MeshStandardMaterial({ color: 0x1b1e23, roughness: 0.62, metalness: 0.32, envMapIntensity: 0.9 });
+    const shroudMat = new THREE.MeshStandardMaterial({ color: 0x22262d, roughness: 0.42, metalness: 0.72, envMapIntensity: 1.25 });
+    const finMat = new THREE.MeshStandardMaterial({ color: 0x7a838e, roughness: 0.35, metalness: 0.82, envMapIntensity: 1.35 });
+
+    // Procedural "THE FINALS ▲" yellow stencil wrapped along barrel cooling shroud
+    const lc = document.createElement('canvas');
+    lc.width = 256; lc.height = 64;
+    const lctx = lc.getContext('2d');
+    lctx.fillStyle = '#22262d';
+    lctx.fillRect(0, 0, 256, 64);
+    lctx.fillStyle = '#f5d01b';
+    lctx.font = 'bold 28px Arial, sans-serif';
+    lctx.textAlign = 'center';
+    lctx.textBaseline = 'middle';
+    lctx.fillText('THE FINALS ▲', 128, 34);
+    const lDecalTex = new THREE.CanvasTexture(lc);
+    lDecalTex.colorSpace = THREE.SRGBColorSpace;
+    const lDecalMat = new THREE.MeshStandardMaterial({ map: lDecalTex, roughness: 0.45, metalness: 0.6 });
+
+    // Thick iconic cylindrical barrel cooling shroud + clamp bands + front muzzle cap
+    const shroud = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.046, 0.56, 18), shroudMat);
+    shroud.rotation.x = Math.PI / 2;
+    shroud.position.set(0, 0.025, -0.44);
+    for (const bz of [-0.19, -0.34, -0.58, -0.71]) {
+      const band = new THREE.Mesh(new THREE.TorusGeometry(0.046, 0.004, 8, 20), darkSteel);
+      band.position.set(0, 0.025, bz);
+      g.add(band);
+    }
+    const bore = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.02, 10), rubber);
+    bore.rotation.x = Math.PI / 2;
+    bore.position.set(0, 0.025, -0.725);
+    const decalL = new THREE.Mesh(new THREE.PlaneGeometry(0.18, 0.036), lDecalMat);
+    decalL.rotation.y = -Math.PI / 2;
+    decalL.position.set(-0.0465, 0.025, -0.46);
+    const decalR = new THREE.Mesh(new THREE.PlaneGeometry(0.18, 0.036), lDecalMat);
+    decalR.rotation.y = Math.PI / 2;
+    decalR.position.set(0.0465, 0.025, -0.46);
+
+    // Exposed radial cooling fins between shroud and receiver!
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      const fin = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.042, 0.095), finMat);
+      fin.position.set(Math.cos(a) * 0.028, 0.025 + Math.sin(a) * 0.028, -0.145);
+      fin.rotation.z = a + Math.PI / 2;
+      g.add(fin);
+    }
+
+    // Twin front folding bipod legs under the barrel shroud
+    const bipodMount = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.022, 0.036), darkSteel);
+    bipodMount.position.set(0, -0.026, -0.58);
+    const legL = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.24, 8), darkSteel);
+    legL.position.set(-0.055, -0.105, -0.55);
+    legL.rotation.z = -0.36;
+    legL.rotation.x = 0.28;
+    const legR = legL.clone();
+    legR.position.x = 0.055;
+    legR.rotation.z = 0.36;
+    const footL = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.008, 0.026), gunMetal);
+    footL.position.set(-0.098, -0.205, -0.515);
+    const footR = footL.clone();
+    footR.position.x = 0.098;
+
+    // Receiver + clockwork spring drum housing under front receiver
+    const receiver = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.068, 0.34), bodyMat);
+    receiver.position.set(0, 0.005, 0.04);
+    const springDrum = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.042, 0.044, 16), darkSteel);
+    springDrum.rotation.z = Math.PI / 2;
+    springDrum.position.set(0, -0.042, -0.04);
+    const rSight = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.028, 0.02), darkSteel);
+    rSight.position.set(0, 0.054, 0.165);
+    const fSight = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.028, 0.016), darkSteel);
+    fSight.position.set(0, 0.078, -0.69);
+
+    // Animated side charging handle
+    const bolt = new THREE.Group();
+    const chStem = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.007, 0.036, 8), gunMetal);
+    chStem.rotation.z = Math.PI / 2;
+    chStem.position.set(0.042, 0.015, 0.06);
+    bolt.add(chStem);
+    parts.bolt = bolt;
+    parts.baseBoltZ = 0;
+
+    // Signature Top-Mounted Circular 47-Round Pan Magazine! (lifts UP on reload via parts.topMag)
+    const mag = new THREE.Group();
+    const pan = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.115, 0.042, 22), darkSteel);
+    const panHub = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.048, 12), gunMetal);
+    mag.add(pan, panHub);
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      const notch = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.044, 0.018), i % 3 === 0 ? brass : shroudMat);
+      notch.position.set(Math.cos(a) * 0.108, 0, Math.sin(a) * 0.108);
+      notch.rotation.y = -a;
+      mag.add(notch);
+    }
+    mag.position.set(0, 0.062, -0.02);
+    parts.mag = mag;
+    parts.baseMagY = 0.062;
+    parts.topMag = true;
+
+    // Pistol grip, trigger guard & heavy sloped buttstock
+    const grip = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.125, 0.06), bodyMat);
+    grip.position.set(0, -0.082, 0.085);
+    grip.rotation.x = 0.25;
+    const tGuard = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.032, 0.056), darkSteel);
+    tGuard.position.set(0, -0.044, 0.03);
+    const stockNeck = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.066, 0.16), bodyMat);
+    stockNeck.position.set(0, -0.02, 0.25);
+    stockNeck.rotation.x = 0.26;
+    const stockRear = new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.125, 0.22), bodyMat);
+    stockRear.position.set(0, -0.068, 0.4);
+    stockRear.rotation.x = 0.24;
+    const buttPad = new THREE.Mesh(new THREE.BoxGeometry(0.054, 0.132, 0.018), rubber);
+    buttPad.position.set(0, -0.092, 0.505);
+    buttPad.rotation.x = 0.24;
+
+    g.add(
+      shroud, bore, decalL, decalR,
+      bipodMount, legL, legR, footL, footR,
+      receiver, springDrum, rSight, fSight, bolt, mag,
+      grip, tGuard, stockNeck, stockRear, buttPad
+    );
+  } else if (weaponId === 'lh1') {
+    // Matte-Black LH1 / M14 Semi-Auto DMR w/ Usable Iron Sights ("THE FINALS ▲" edition!)
+    const stockPoly = new THREE.MeshStandardMaterial({ color: 0x1a1d22, roughness: 0.68, metalness: 0.18, envMapIntensity: 0.8 });
+    const steelMat = new THREE.MeshStandardMaterial({ color: 0x22262d, roughness: 0.44, metalness: 0.68, envMapIntensity: 1.2 });
+
+    // Procedural "THE FINALS ▲" yellow side stencil
+    const lc = document.createElement('canvas');
+    lc.width = 256; lc.height = 64;
+    const lctx = lc.getContext('2d');
+    lctx.fillStyle = '#1a1d22';
+    lctx.fillRect(0, 0, 256, 64);
+    lctx.fillStyle = '#f5d01b';
+    lctx.font = 'bold 28px Arial, sans-serif';
+    lctx.textAlign = 'center';
+    lctx.textBaseline = 'middle';
+    lctx.fillText('THE FINALS ▲', 128, 34);
+    const lDecalTex = new THREE.CanvasTexture(lc);
+    lDecalTex.colorSpace = THREE.SRGBColorSpace;
+    const lDecalMat = new THREE.MeshStandardMaterial({ map: lDecalTex, roughness: 0.65, metalness: 0.2 });
+
+    // Full-length matte-black M14 rifle stock & handguard
+    const forearm = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.062, 0.56), stockPoly);
+    forearm.position.set(0, -0.008, -0.2);
+    const handguardTop = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.022, 0.36), stockPoly);
+    handguardTop.position.set(0, 0.032, -0.26);
+    const scoutRail = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.01, 0.16), darkSteel);
+    scoutRail.position.set(0, 0.045, -0.26);
+    const receiver = new THREE.Mesh(new THREE.BoxGeometry(0.058, 0.048, 0.22), steelMat);
+    receiver.position.set(0, 0.028, -0.01);
+
+    const decalL = new THREE.Mesh(new THREE.PlaneGeometry(0.165, 0.034), lDecalMat);
+    decalL.rotation.y = -Math.PI / 2;
+    decalL.position.set(-0.029, -0.008, -0.01);
+    const decalR = new THREE.Mesh(new THREE.PlaneGeometry(0.165, 0.034), lDecalMat);
+    decalR.rotation.y = Math.PI / 2;
+    decalR.position.set(0.029, -0.008, -0.01);
+
+    // Classic curved rifle wrist & buttstock
+    const wrist = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.058, 0.15), stockPoly);
+    wrist.position.set(0, -0.022, 0.14);
+    wrist.rotation.x = 0.26;
+    const stockRear = new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.105, 0.3), stockPoly);
+    stockRear.position.set(0, -0.048, 0.33);
+    stockRear.rotation.x = 0.16;
+    const buttPad = new THREE.Mesh(new THREE.BoxGeometry(0.054, 0.115, 0.018), rubber);
+    buttPad.position.set(0, -0.072, 0.478);
+    buttPad.rotation.x = 0.16;
+    const tGuard = new THREE.Mesh(new THREE.TorusGeometry(0.022, 0.004, 6, 14, Math.PI), darkSteel);
+    tGuard.rotation.y = Math.PI / 2;
+    tGuard.rotation.z = Math.PI;
+    tGuard.position.set(0, -0.038, 0.058);
+
+    // Animated side op-rod / charging handle
+    const bolt = new THREE.Group();
+    const chHandle = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.016, 0.038), gunMetal);
+    chHandle.position.set(0.036, 0.032, -0.04);
+    bolt.add(chHandle);
+    parts.bolt = bolt;
+    parts.baseBoltZ = 0;
+
+    // Protruding barrel, gas cylinder & slotted flash suppressor
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.014, 0.32, 12), darkSteel);
+    barrel.rotation.x = Math.PI / 2;
+    barrel.position.set(0, 0.026, -0.52);
+    const gasTube = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.2, 10), gunMetal);
+    gasTube.rotation.x = Math.PI / 2;
+    gasTube.position.set(0, -0.002, -0.51);
+    const flashSup = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.068, 10), darkSteel);
+    flashSup.rotation.x = Math.PI / 2;
+    flashSup.position.set(0, 0.026, -0.665);
+    const bore = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.016, 8), rubber);
+    bore.rotation.x = Math.PI / 2;
+    bore.position.set(0, 0.026, -0.7);
+
+    // USABLE IRON SIGHTS — aligned precisely along (x=0, y=0.072) for right-click ADS!
+    const peepRing = new THREE.Mesh(new THREE.TorusGeometry(0.015, 0.0028, 8, 18), darkSteel);
+    peepRing.position.set(0, 0.072, 0.02);
+    const earL = new THREE.Mesh(new THREE.BoxGeometry(0.005, 0.028, 0.024), darkSteel);
+    earL.position.set(-0.019, 0.068, 0.02);
+    const earR = earL.clone();
+    earR.position.x = 0.019;
+    const rearBase = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.016, 0.036), steelMat);
+    rearBase.position.set(0, 0.052, 0.02);
+
+    const frontBase = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.022, 0.026), steelMat);
+    frontBase.position.set(0, 0.042, -0.56);
+    const frontPost = new THREE.Mesh(new THREE.BoxGeometry(0.0038, 0.022, 0.006), darkSteel);
+    frontPost.position.set(0, 0.061, -0.56);
+    const frontDot = new THREE.Mesh(new THREE.SphereGeometry(0.0024, 6, 6), new THREE.MeshBasicMaterial({ color: 0xeaff7a }));
+    frontDot.position.set(0, 0.071, -0.558);
+    const fWingL = new THREE.Mesh(new THREE.BoxGeometry(0.0035, 0.02, 0.014), darkSteel);
+    fWingL.position.set(-0.01, 0.06, -0.56);
+    const fWingR = fWingL.clone();
+    fWingR.position.x = 0.01;
+
+    // Detachable straight 15-round steel box magazine
+    const mag = new THREE.Group();
+    const magBody = new THREE.Mesh(new THREE.BoxGeometry(0.038, 0.145, 0.09), darkSteel);
+    const magBase = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.014, 0.096), rubber);
+    magBase.position.y = -0.074;
+    mag.add(magBody, magBase);
+    mag.position.set(0, -0.096, -0.095);
+    parts.mag = mag;
+    parts.baseMagY = -0.096;
+
+    g.add(
+      forearm, handguardTop, scoutRail, receiver, decalL, decalR,
+      wrist, stockRear, buttPad, tGuard, bolt,
+      barrel, gasTube, flashSup, bore,
+      peepRing, earL, earR, rearBase,
+      frontBase, frontPost, frontDot, fWingL, fWingR, mag
+    );
   } else if (weaponId === 'he') {
     // Sleek matte-black & brushed-silver Frag Grenade with yellow explosion medallion (matches uploaded reference!)
     const bodyMat = new THREE.MeshStandardMaterial({ color: 0x26292e, roughness: 0.72, metalness: 0.22 });
@@ -1269,6 +1641,9 @@ export function createViewmodels(THREE) {
     deagle: buildWeaponProp(THREE, 'deagle'),
     m11: buildWeaponProp(THREE, 'm11'),
     p90: buildWeaponProp(THREE, 'p90'),
+    fcar: buildWeaponProp(THREE, 'fcar'),
+    lewis: buildWeaponProp(THREE, 'lewis'),
+    lh1: buildWeaponProp(THREE, 'lh1'),
     shotgun: buildWeaponProp(THREE, 'shotgun'),
     knife: buildWeaponProp(THREE, 'knife'),
     he: buildWeaponProp(THREE, 'he'),
@@ -1305,6 +1680,15 @@ export function createViewmodels(THREE) {
       } else if (id === 'p90') {
         muzzle.position.set(0, 0.022, -0.33);
         baseLPos.x = -0.032; baseLPos.y = -0.055; baseLPos.z = -0.12;
+      } else if (id === 'fcar') {
+        muzzle.position.set(0, 0.028, -0.63);
+        baseLPos.x = -0.034; baseLPos.y = -0.052; baseLPos.z = -0.2;
+      } else if (id === 'lewis') {
+        muzzle.position.set(0, 0.025, -0.75);
+        baseLPos.x = -0.04; baseLPos.y = -0.05; baseLPos.z = -0.28;
+      } else if (id === 'lh1') {
+        muzzle.position.set(0, 0.026, -0.73);
+        baseLPos.x = -0.032; baseLPos.y = -0.05; baseLPos.z = -0.26;
       } else if (id === 'shotgun') {
         muzzle.position.set(0, 0.032, -0.48);
         baseLPos.x = -0.032; baseLPos.y = -0.042; baseLPos.z = -0.18;

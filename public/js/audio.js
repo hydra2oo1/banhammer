@@ -138,6 +138,63 @@ class SoundEngine {
       src.connect(filter).connect(gain).connect(this.bus('sfx'));
       src.start(now);
       src.stop(now + 0.5);
+    } else if (weapon === 'fcar') {
+      // Crisp tactical 7.62 carbine crack
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(3200, now);
+      filter.frequency.exponentialRampToValueAtTime(420, now + 0.14);
+      gain.gain.setValueAtTime(0.46 * volume, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(175, now);
+      osc.frequency.exponentialRampToValueAtTime(52, now + 0.08);
+      oscGain.gain.setValueAtTime(0.24 * volume, now);
+      oscGain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+      osc.connect(oscGain).connect(this.bus('sfx'));
+      osc.start(now);
+      osc.stop(now + 0.095);
+      src.connect(filter).connect(gain).connect(this.bus('sfx'));
+      src.start(now);
+      src.stop(now + 0.17);
+    } else if (weapon === 'lewis') {
+      // Deep heavy chugging LMG thump
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(2100, now);
+      filter.frequency.exponentialRampToValueAtTime(260, now + 0.22);
+      gain.gain.setValueAtTime(0.56 * volume, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(125, now);
+      osc.frequency.exponentialRampToValueAtTime(38, now + 0.12);
+      oscGain.gain.setValueAtTime(0.32 * volume, now);
+      oscGain.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+      osc.connect(oscGain).connect(this.bus('sfx'));
+      osc.start(now);
+      osc.stop(now + 0.14);
+      src.connect(filter).connect(gain).connect(this.bus('sfx'));
+      src.start(now);
+      src.stop(now + 0.25);
+    } else if (weapon === 'lh1') {
+      // Sharp loud semi-auto DMR bark
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(3800, now);
+      filter.frequency.exponentialRampToValueAtTime(320, now + 0.26);
+      gain.gain.setValueAtTime(0.62 * volume, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(195, now);
+      osc.frequency.exponentialRampToValueAtTime(42, now + 0.14);
+      oscGain.gain.setValueAtTime(0.38 * volume, now);
+      oscGain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+      osc.connect(oscGain).connect(this.bus('sfx'));
+      osc.start(now);
+      osc.stop(now + 0.17);
+      src.connect(filter).connect(gain).connect(this.bus('sfx'));
+      src.start(now);
+      src.stop(now + 0.29);
     } else if (weapon === 'p90') {
       // Crisp high-RPM 5.7mm P90 crack
       filter.type = 'bandpass';
