@@ -25,15 +25,15 @@ const DECK_H = 0.55;
 export const GRID = [
   ['L','L','C','C','E','U','U','U','U','U','U','.','.'], // R0
   ['L','A','.','C','E','U','U','U','U','U','U','U','.'], // R1
-  ['L','L','L','L','L','U','.','.','U','B','B','U','.'], // R2
-  ['S','S','.','.','L','.','.','.','U','U','U','N','.'], // R3
+  ['L','L','L','L','.','.','.','.','U','B','B','U','.'], // R2
+  ['S','S','.','L','L','.','.','.','U','U','U','N','.'], // R3
   ['U','U','.','.','L','.','.','U','U','.','.','L','.'], // R4
   ['U','U','.','.','L','.','U','U','.','.','.','L','.'], // R5
   ['U','U','.','.','L','.','U','.','.','.','.','L','.'], // R6
   ['U','U','.','.','L','.','U','W','L','L','L','L','.'], // R7
   ['U','U','U','O','O','O','U','.','.','L','.','.','.'], // R8
   ['U','U','.','.','L','L','.','.','.','L','.','.','.'], // R9
-  ['U','U','.','.','L','L','.','L','L','L','.','.','.'], // R10
+  ['U','U','.','.','L','L','.','.','L','L','.','.','.'], // R10
   ['U','U','.','.','L','L','L','L','L','L','.','.','.'], // R11
   ['U','U','W','L','L','T','T','T','L','.','.','.','.'], // R12
 ];
@@ -42,12 +42,9 @@ export const PROPS = [
   { kind: 'crate',  r: 1, c: 1,  ox: -1.80, oz:  1.80, level: 'lower' },
   { kind: 'door_h', r: 5, c: 11, ox:  0.00, oz:  0.00, level: 'lower' },
   { kind: 'door_h', r: 7, c: 4,  ox:  0.00, oz:  0.00, level: 'lower' },
-  { kind: 'door_h', r: 3, c: 4,  ox:  0.00, oz:  0.00, level: 'lower' },
   { kind: 'tall',   r: 6, c: 4,  ox: -2.85, oz: -2.85, level: 'lower' },
-  { kind: 'tall',   r: 4, c: 4,  ox:  2.85, oz:  0.00, level: 'lower' },
   { kind: 'tall',   r: 9, c: 1,  ox:  2.85, oz: -2.85, level: 'upper' },
   { kind: 'crate',  r: 9, c: 1,  ox:  0.95, oz: -2.85, level: 'upper' },
-  { kind: 'crate',  r: 9, c: 1,  ox: -0.95, oz: -2.85, level: 'upper' },
   { kind: 'tall',   r: 2, c: 8,  ox: -2.85, oz: -2.85, level: 'upper' },
   { kind: 'crate',  r: 2, c: 8,  ox: -0.95, oz: -2.85, level: 'upper' },
   { kind: 'crate',  r: 1, c: 8,  ox: -0.95, oz:  2.85, level: 'upper' },
@@ -61,7 +58,9 @@ export const PROPS = [
   { kind: 'tall',   r: 8, c: 5,  ox: -2.85, oz: -2.85, level: 'upper' },
   { kind: 'crate',  r: 8, c: 4,  ox: -2.85, oz:  2.85, level: 'upper' },
   { kind: 'crate',  r: 8, c: 4,  ox: -2.85, oz: -2.85, level: 'upper' },
-  { kind: 'crate',  r: 8, c: 3,  ox:  2.85, oz: -2.85, level: 'upper' }
+  { kind: 'crate',  r: 8, c: 3,  ox:  2.85, oz: -2.85, level: 'upper' },
+  { kind: 'door_h', r: 4, c: 4,  ox:  0.00, oz:  0.00, level: 'lower' },
+  { kind: 'crate',  r: 5, c: 4,  ox:  2.85, oz:  0.95, level: 'lower' }
 ];
 
 function cellCenter(col, row) {
