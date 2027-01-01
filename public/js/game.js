@@ -772,66 +772,85 @@ function renderCheatBrowser() {
   else if (totalSus < 90) { riskEl.textContent = 'HIGH'; riskEl.style.color = '#ff7043'; }
   else { riskEl.textContent = 'INSTA-BAN'; riskEl.style.color = '#ff3c3c'; }
 
-  for (const c of CHEATS) {
-    const owned = player.downloadedCheats.has(c.id);
-    const active = player.activeCheats.has(c.id);
-    const suspended = player.hackBanRounds > 0;
-    const canAfford = player.money >= c.price;
-    const card = document.createElement('div');
-    card.className = 'cheat-card' + (active ? ' active' : '');
-    card.innerHTML = `
-      <div class="cheat-card-top">
-        <span class="cheat-name">${c.name}</span>
-        <span class="sus-badge sus-${c.sus}">${c.sus}</span>
-      </div>
-      <div class="cheat-desc">${c.desc}</div>
-      <div class="cheat-meta">
-        <span class="price-tag">${owned ? 'OWNED' : '$' + c.price}</span>
-        <span>by ${c.uploader} • ${c.size}</span>
-      </div>
-      <div class="dl-bar hidden" id="dlbar-${c.id}"><div class="dl-fill" id="dlfill-${c.id}"></div></div>
-      <button class="cheat-btn ${suspended ? 'broke' : (owned ? (active ? 'on' : 'off') : (canAfford ? 'dl' : 'broke'))}" id="cbtn-${c.id}">
-        ${suspended ? 'LOCKED (' + player.hackBanRounds + 'R LEFT)' : (owned ? (active ? '✔ ENABLED (Click to disable)' : 'ENABLE CHEAT') : (canAfford ? '⬇ BUY & DOWNLOAD ($' + c.price + ')' : 'NEED $' + (c.price - player.money)))}
-      </button>
-    `;
-    grid.appendChild(card);
+  const CHEAT_CATEGORIES = [
+    { key: 'AIM',  label: 'AIM' },
+    { key: 'ESP',  label: 'ESP / WALLS' },
+    { key: 'MOVE', label: 'MOVEMENT' },
+    { key: 'MISC', label: 'MISC / TROLL' }
+  ];
 
-    card.querySelector(`#cbtn-${c.id}`).onclick = () => {
-      if (player.hackBanRounds > 0) {
-        addChat('WARN', `Hack-suspended for ${player.hackBanRounds} more round(s)! Play legit!`, 'WARN');
-        return;
-      }
-      if (!player.downloadedCheats.has(c.id)) {
-        if (player.money < c.price) return;
-        player.money -= c.price;
-        $('browser-money').textContent = `$${player.money}`;
-        const btn = $(`cbtn-${c.id}`);
-        const bar = $(`dlbar-${c.id}`);
-        const fill = $(`dlfill-${c.id}`);
-        btn.disabled = true;
-        btn.textContent = 'DOWNLOADING...';
-        bar.classList.remove('hidden');
-        sound.playDownload();
-        const start = performance.now();
-        const tick = () => {
-          const pct = Math.min(100, ((performance.now() - start) / c.dlTime) * 100);
-          fill.style.width = pct + '%';
-          if (pct < 100) {
-            requestAnimationFrame(tick);
-          } else {
-            player.downloadedCheats.add(c.id);
-            toggleCheat(c.id, true);
-            renderCheatBrowser();
-            renderCheatMenu();
-          }
-        };
-        requestAnimationFrame(tick);
-      } else {
-        toggleCheat(c.id);
-        renderCheatBrowser();
-        renderCheatMenu();
-      }
-    };
+  for (const cat of CHEAT_CATEGORIES) {
+    const items = CHEATS
+      .filter(c => c.category === cat.key)
+      .sort((a, b) => a.price - b.price);
+    if (items.length === 0) continue;
+
+    const header = document.createElement('div');
+    header.className = 'buy-category-header';
+    header.textContent = `// ${cat.label}`;
+    grid.appendChild(header);
+
+    for (const c of items) {
+      const owned = player.downloadedCheats.has(c.id);
+      const active = player.activeCheats.has(c.id);
+      const suspended = player.hackBanRounds > 0;
+      const canAfford = player.money >= c.price;
+      const card = document.createElement('div');
+      card.className = 'cheat-card' + (active ? ' active' : '');
+      card.innerHTML = `
+        <div class="cheat-card-top">
+          <span class="cheat-name">${c.name}</span>
+          <span class="sus-badge sus-${c.sus}">${c.sus}</span>
+        </div>
+        <div class="cheat-desc">${c.desc}</div>
+        <div class="cheat-meta">
+          <span class="price-tag">${owned ? 'OWNED' : '$' + c.price}</span>
+          <span>by ${c.uploader} • ${c.size}</span>
+        </div>
+        <div class="dl-bar hidden" id="dlbar-${c.id}"><div class="dl-fill" id="dlfill-${c.id}"></div></div>
+        <button class="cheat-btn ${suspended ? 'broke' : (owned ? (active ? 'on' : 'off') : (canAfford ? 'dl' : 'broke'))}" id="cbtn-${c.id}">
+          ${suspended ? 'LOCKED (' + player.hackBanRounds + 'R LEFT)' : (owned ? (active ? '✔ ENABLED (Click to disable)' : 'ENABLE CHEAT') : (canAfford ? '⬇ BUY & DOWNLOAD ($' + c.price + ')' : 'NEED $' + (c.price - player.money)))}
+        </button>
+      `;
+      grid.appendChild(card);
+
+      card.querySelector(`#cbtn-${c.id}`).onclick = () => {
+        if (player.hackBanRounds > 0) {
+          addChat('WARN', `Hack-suspended for ${player.hackBanRounds} more round(s)! Play legit!`, 'WARN');
+          return;
+        }
+        if (!player.downloadedCheats.has(c.id)) {
+          if (player.money < c.price) return;
+          player.money -= c.price;
+          $('browser-money').textContent = `$${player.money}`;
+          const btn = $(`cbtn-${c.id}`);
+          const bar = $(`dlbar-${c.id}`);
+          const fill = $(`dlfill-${c.id}`);
+          btn.disabled = true;
+          btn.textContent = 'DOWNLOADING...';
+          bar.classList.remove('hidden');
+          sound.playDownload();
+          const start = performance.now();
+          const tick = () => {
+            const pct = Math.min(100, ((performance.now() - start) / c.dlTime) * 100);
+            fill.style.width = pct + '%';
+            if (pct < 100) {
+              requestAnimationFrame(tick);
+            } else {
+              player.downloadedCheats.add(c.id);
+              toggleCheat(c.id, true);
+              renderCheatBrowser();
+              renderCheatMenu();
+            }
+          };
+          requestAnimationFrame(tick);
+        } else {
+          toggleCheat(c.id);
+          renderCheatBrowser();
+          renderCheatMenu();
+        }
+      };
+    }
   }
 }
 
