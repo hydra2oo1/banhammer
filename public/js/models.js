@@ -317,8 +317,11 @@ export function createViewmodels(THREE) {
     setTeam(team) {
       sleeveMat.color.setHex(team === 'CT' ? 0x2b4e7d : 0x8f622c);
     },
-    // Procedural reload, recoil blowback, draw & knife slash animation!
-    animate({ reloadP = 0, isReloading = false, kick = 0, drawP = 1, slashP = 0 }) {
+    // Procedural reload, recoil blowback, draw, knife slash, walk & turn sway animation!
+    animate({
+      reloadP = 0, isReloading = false, kick = 0, drawP = 1, slashP = 0,
+      swayX = 0, swayY = 0, turnRoll = 0, strafeTilt = 0, landDip = 0, breath = 0
+    }) {
       const wMesh = weapons[activeId];
       const parts = wMesh.userData.parts;
 
@@ -331,20 +334,20 @@ export function createViewmodels(THREE) {
       if (parts.bolt) parts.bolt.position.z = parts.baseBoltZ + kick * 0.9;
       if (parts.slide) parts.slide.position.z = parts.baseSlideZ + kick * 0.85;
 
-      // Default stance + draw lift
+      // Default stance + draw lift + turning lag/inertia + strafe bank
       const drawDrop = (1 - drawP) * (1 - drawP) * -0.28;
-      let rotX = (1 - drawP) * -0.45 + kick * 1.4;
-      let rotY = 0;
-      let rotZ = 0;
-      let posOffsetY = drawDrop;
-      let posOffsetX = 0;
+      let rotX = (1 - drawP) * -0.45 + kick * 1.4 + swayY * 0.85;
+      let rotY = swayX * 1.15;
+      let rotZ = turnRoll + strafeTilt;
+      let posOffsetY = drawDrop + landDip + breath * 0.008;
+      let posOffsetX = swayX * 0.35;
 
       // Knife swipe
       if (activeId === 'knife' && slashP > 0) {
         const s = Math.sin(slashP * Math.PI);
-        rotY = s * 0.95;
-        rotZ = -s * 0.65;
-        posOffsetX = -s * 0.18;
+        rotY += s * 0.95;
+        rotZ -= s * 0.65;
+        posOffsetX -= s * 0.18;
       }
 
       // 5-beat mechanical reload choreography
@@ -414,39 +417,49 @@ export function createCharacterMesh(THREE, team) {
   const skinMat = new THREE.MeshStandardMaterial({ color: 0xe0b692, roughness: 0.75 });
   const accentMat = new THREE.MeshStandardMaterial({ color: isCT ? 0x4aa3ff : 0xc22b22, roughness: 0.6 });
 
-  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.68, 0.3), uniformMat);
-  torso.position.y = 1.08;
+  // Pelvis / Hips pivot (lets crouch & stride bounce drive whole body cleanly)
+  const hips = new THREE.Group();
+  hips.position.y = 0.74;
+  group.add(hips);
+
+  const belt = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.1, 0.34), bootMat);
+  hips.add(belt);
+
+  // Upper body pivot (independent turn twist, strafe lean & forward run tilt!)
+  const upperBody = new THREE.Group();
+  upperBody.position.y = 0.04;
+  hips.add(upperBody);
+
+  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.66, 0.3), uniformMat);
+  torso.position.y = 0.33;
   torso.castShadow = true;
 
-  const vest = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.56, 0.36), vestMat);
-  vest.position.y = 1.1;
+  const vest = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.54, 0.36), vestMat);
+  vest.position.y = 0.34;
   vest.castShadow = true;
 
   const pouch1 = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 0.08), accentMat);
-  pouch1.position.set(-0.14, 0.96, -0.2);
+  pouch1.position.set(-0.14, 0.2, -0.2);
   const pouch2 = pouch1.clone();
   pouch2.position.x = 0.14;
 
-  const belt = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.1, 0.34), bootMat);
-  belt.position.y = 0.74;
-
   const shL = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.18, 0.28), uniformMat);
-  shL.position.set(-0.37, 1.32, 0);
+  shL.position.set(-0.37, 0.56, 0);
   const shR = shL.clone();
   shR.position.x = 0.37;
 
   const armL = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.52, 0.16), uniformMat);
-  armL.position.set(-0.36, 1.12, -0.18);
+  armL.position.set(-0.35, 0.38, -0.18);
   armL.rotation.x = Math.PI / 2.6;
   armL.rotation.z = -0.25;
 
   const armR = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.52, 0.16), uniformMat);
-  armR.position.set(0.36, 1.12, -0.16);
+  armR.position.set(0.35, 0.38, -0.16);
   armR.rotation.x = Math.PI / 2.3;
   armR.rotation.z = 0.1;
 
   const head = new THREE.Group();
-  head.position.y = 1.66;
+  head.position.y = 0.9;
   const skull = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.38, 0.36), skinMat);
   skull.castShadow = true;
   head.add(skull);
@@ -469,25 +482,11 @@ export function createCharacterMesh(THREE, team) {
     head.add(wrap, bandana, shades);
   }
 
-  function makeLeg(x) {
-    const leg = new THREE.Group();
-    leg.position.set(x, 0.72, 0);
-    const thigh = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.54, 0.24), pantMat);
-    thigh.position.y = -0.27;
-    thigh.castShadow = true;
-    const boot = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.18, 0.32), bootMat);
-    boot.position.set(0, -0.63, -0.04);
-    leg.add(thigh, boot);
-    return leg;
-  }
-  const legL = makeLeg(-0.15);
-  const legR = makeLeg(0.15);
-
   const bombPack = new THREE.Mesh(
     new THREE.BoxGeometry(0.32, 0.24, 0.14),
     new THREE.MeshStandardMaterial({ color: 0x556028, roughness: 0.7 })
   );
-  bombPack.position.set(0, 1.08, 0.24);
+  bombPack.position.set(0, 0.34, 0.24);
   const bombLed = new THREE.Mesh(
     new THREE.SphereGeometry(0.035, 6, 6),
     new THREE.MeshBasicMaterial({ color: 0xff2222 })
@@ -497,9 +496,136 @@ export function createCharacterMesh(THREE, team) {
   bombPack.visible = false;
 
   const gun = buildWeaponProp(THREE, 'ak47');
-  gun.position.set(0.24, 1.12, -0.36);
+  gun.position.set(0.24, 0.38, -0.36);
   gun.scale.setScalar(0.95);
 
-  group.add(torso, vest, pouch1, pouch2, belt, shL, shR, armL, armR, head, legL, legR, bombPack, gun);
-  return { group, head, legL, legR, torso, vest, gun, bombPack };
+  upperBody.add(torso, vest, pouch1, pouch2, shL, shR, armL, armR, head, bombPack, gun);
+
+  // Knee-jointed articulated legs (thigh -> knee pivot -> shin -> boot!)
+  function makeLeg(x) {
+    const hip = new THREE.Group();
+    hip.position.set(x, -0.02, 0);
+    const thigh = new THREE.Mesh(new THREE.BoxGeometry(0.23, 0.34, 0.23), pantMat);
+    thigh.position.y = -0.17;
+    thigh.castShadow = true;
+    hip.add(thigh);
+
+    const knee = new THREE.Group();
+    knee.position.set(0, -0.34, 0);
+    const shin = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.28, 0.21), pantMat);
+    shin.position.y = -0.14;
+    shin.castShadow = true;
+    const boot = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.15, 0.32), bootMat);
+    boot.position.set(0, -0.31, -0.04);
+    knee.add(shin, boot);
+    hip.add(knee);
+    return { hip, knee };
+  }
+  const legLObj = makeLeg(-0.15);
+  const legRObj = makeLeg(0.15);
+  hips.add(legLObj.hip, legRObj.hip);
+
+  return {
+    group,
+    hips,
+    upperBody,
+    head,
+    legL: legLObj.hip,
+    legR: legRObj.hip,
+    kneeL: legLObj.knee,
+    kneeR: legRObj.knee,
+    armL,
+    armR,
+    torso,
+    vest,
+    gun,
+    bombPack,
+    animState: {
+      blend: 0,
+      turnTwist: 0,
+      turnLean: 0,
+      phase: 0,
+      facingYaw: 0,
+      crouchBlend: 0
+    }
+  };
+}
+
+// Wrap angle delta into [-PI, PI] for smooth shortest-path turning
+function wrapAngle(a) {
+  while (a > Math.PI) a -= Math.PI * 2;
+  while (a < -Math.PI) a += Math.PI * 2;
+  return a;
+}
+
+export function animateCharacter(model, {
+  targetYaw = 0,
+  pitch = 0,
+  speed = 0,
+  dt = 0.016,
+  time = 0,
+  crouch = false,
+  grounded = true,
+  spinAngle = null
+}) {
+  const st = model.animState;
+  const clampDt = Math.min(0.06, dt);
+
+  // Smooth shortest-path body turning + shoulder lead twist + slight banking lean
+  const yawDiff = wrapAngle(targetYaw - st.facingYaw);
+  const turnSpeed = Math.min(1, clampDt * 12);
+  st.facingYaw = wrapAngle(st.facingYaw + yawDiff * turnSpeed);
+
+  const desiredTwist = Math.max(-0.42, Math.min(0.42, yawDiff * 0.85));
+  const desiredLean = Math.max(-0.12, Math.min(0.12, -yawDiff * 0.25));
+  st.turnTwist += (desiredTwist - st.turnTwist) * Math.min(1, clampDt * 10);
+  st.turnLean += (desiredLean - st.turnLean) * Math.min(1, clampDt * 9);
+
+  if (spinAngle !== null) {
+    model.group.rotation.y = spinAngle;
+  } else {
+    model.group.rotation.y = st.facingYaw;
+  }
+
+  // Smooth locomotion blend (0 = idle, 1 = full run)
+  const targetBlend = Math.min(1, speed / 6.2);
+  st.blend += (targetBlend - st.blend) * Math.min(1, clampDt * 10);
+  st.crouchBlend += ((crouch ? 1 : 0) - st.crouchBlend) * Math.min(1, clampDt * 12);
+
+  // Stride phase scales naturally with actual movement speed
+  if (st.blend > 0.03 && grounded) {
+    st.phase += speed * clampDt * 1.95;
+  }
+
+  const s = Math.sin(st.phase);
+  const c = Math.cos(st.phase);
+  const absS = Math.abs(s);
+
+  // Hip vertical bounce (double-step rhythm) & crouch drop
+  const walkBounce = absS * 0.075 * st.blend;
+  const breath = Math.sin(time * 2.2) * 0.015 * (1 - st.blend);
+  model.hips.position.y = 0.74 - st.crouchBlend * 0.24 + walkBounce + breath;
+
+  // Knee-jointed leg swing (thigh swings forward/back, knee bends naturally on lift/back-swing!)
+  const strideAmp = 0.72 * st.blend;
+  const airPose = grounded ? 0 : 1;
+  model.legL.rotation.x = s * strideAmp - st.crouchBlend * 0.45 - airPose * 0.35;
+  model.legR.rotation.x = -s * strideAmp - st.crouchBlend * 0.45 + airPose * 0.18;
+  model.kneeL.rotation.x = Math.max(0, -c) * 0.85 * st.blend + st.crouchBlend * 0.75 + airPose * 0.65;
+  model.kneeR.rotation.x = Math.max(0, c) * 0.85 * st.blend + st.crouchBlend * 0.75 + airPose * 0.35;
+
+  // Upper body: forward run lean, counter-twist stride, turn twist & banking tilt
+  const forwardLean = 0.14 * st.blend + st.crouchBlend * 0.18;
+  const torsoTwist = s * 0.1 * st.blend + st.turnTwist;
+  model.upperBody.rotation.set(forwardLean, torsoTwist, st.turnLean);
+
+  // Slight weapon & arm cadence matching the stride
+  if (model.gun) {
+    model.gun.position.y = 0.38 + Math.sin(st.phase * 2) * 0.02 * st.blend + breath;
+    model.gun.rotation.x = Math.max(-0.55, Math.min(0.55, pitch * 0.65));
+  }
+
+  // Head tracks aim pitch smoothly and looks into turns slightly before hips
+  model.head.rotation.x = Math.max(-0.6, Math.min(0.6, pitch * 0.7));
+  model.head.rotation.y = st.turnTwist * 0.55;
 }

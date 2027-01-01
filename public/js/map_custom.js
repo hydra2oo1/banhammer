@@ -1,0 +1,277 @@
+// Exact ZERO-OVERLAP 2-level map built from the user's uploaded floorplan ("Dust Overpass")
+// Generated from a strict 13x13 cell grid (cell = 7.5 x 7.5 world units -> 97.5 x 97.5 total)
+// Because every cell is disjoint, NO walls, platforms, stairs, or spawns can overlap or Z-fight!
+
+export const CELL = 7.5;
+export const COLS = 13;
+export const ROWS = 13;
+export const MAP_HALF = (COLS * CELL) / 2; // 48.75
+export const UPPER_Y = 3.0;
+const DECK_H = 0.55;
+
+// Legend:
+//  '.'  = Solid full-height wall (white void on diagram)
+//  'L'  = Lower level floor (y = 0.0)
+//  'U'  = Upper level deck (y = 3.0)
+//  'O'  = Overpass Bridge: Lower floor (y = 0.0) UNDERNEATH + Upper bridge deck (y = 3.0) ON TOP!
+//  'A'  = Site A (Lower, y = 0.0)
+//  'B'  = Site B (Upper, y = 3.0)
+//  'C'  = CT Spawn (Lower, y = 0.0)
+//  'T'  = T Spawn (Lower, y = 0.0)
+//  'W'  = Stairs going UP toward West (-X)
+//  'E'  = Stairs going UP toward East (+X)
+//  'N'  = Stairs going UP toward North (-Z)
+//  'S'  = Stairs going UP toward South (+Z)
+export const GRID = [
+  //0   1   2   3   4   5   6   7   8   9  10  11  12   (col)
+  ['L','L','L','L','E','U','U','U','U','U','U','.','.'], // row 0  (top edge: A/CT -> CT stairs E -> Upper North)
+  ['L','A','.','C','E','U','.','.','U','U','U','U','.'], // row 1  (A | pillar | CT | stairs E | Upper North | pillar | B top)
+  ['L','L','L','L','L','U','.','.','U','B','B','U','.'], // row 2  (Lower A/CT hallway | Upper North -> B site)
+  ['S','S','.','.','L','.','.','.','U','U','U','N','.'], // row 3  (A ramp down N / UP S | Lower Mid | Upper NE | stairs N to B)
+  ['U','U','.','.','L','.','.','U','U','.','.','L','.'], // row 4  (Upper West | void | Lower Mid | void | Upper Mid bend | Lower flank)
+  ['U','U','.','.','L','.','U','U','.','.','.','L','.'], // row 5  (Upper West | void | Lower Mid | Upper Mid | Lower East)
+  ['U','U','.','.','L','.','U','.','.','.','.','L','.'], // row 6  (Upper West | void | Lower Mid | Upper Mid | Lower East)
+  ['U','U','.','.','L','.','U','.','.','L','L','L','.'], // row 7  (Upper West | void | Lower Mid | Upper Mid | Lower SE elbow)
+  ['U','U','U','U','O','U','U','.','.','L','.','.','.'], // row 8  (*** ORANGE ARROW OVERPASS BRIDGE 'O' crossing Lower Mid! ***)
+  ['U','U','.','.','L','L','.','.','.','L','.','.','.'], // row 9  (Upper West | Lower Mid + Lower Right exit)
+  ['U','U','.','.','L','L','L','L','L','L','.','.','.'], // row 10 (Upper West | Lower T->East flank corridor)
+  ['U','U','W','L','L','.','.','.','.','.','.','.','.'], // row 11 (SW corner | stairs W up from T | Lower T exit)
+  ['.','.','.','L','L','T','T','.','.','.','.','.','.'], // row 12 (T Spawn bottom-center/right)
+];
+
+function cellCenter(col, row) {
+  return {
+    x: -MAP_HALF + (col + 0.5) * CELL,
+    z: -MAP_HALF + (row + 0.5) * CELL
+  };
+}
+
+function makeStairSteps(col, row, dir, steps = 6) {
+  const { x, z } = cellCenter(col, row);
+  const out = [];
+  const stepSpan = CELL / steps;
+  for (let i = 1; i <= steps; i++) {
+    const topY = (i / steps) * UPPER_Y;
+    const offset = -CELL / 2 + (i - 0.5) * stepSpan;
+    if (dir === 'E') out.push({ x: x + offset, y: topY / 2, z, w: stepSpan, h: topY, d: CELL, type: 'plat' });
+    else if (dir === 'W') out.push({ x: x - offset, y: topY / 2, z, w: stepSpan, h: topY, d: CELL, type: 'plat' });
+    else if (dir === 'S') out.push({ x, y: topY / 2, z: z + offset, w: CELL, h: topY, d: stepSpan, type: 'plat' });
+    else if (dir === 'N') out.push({ x, y: topY / 2, z: z - offset, w: CELL, h: topY, d: stepSpan, type: 'plat' });
+  }
+  return out;
+}
+
+// Build exact geometry strictly from GRID — ZERO overlapping walls or Z-fighting!
+function buildFromGrid() {
+  const boxes = [];
+  const ctSpawns = [];
+  const tSpawns = [];
+  const waypoints = [];
+  let siteA = { id: 'A', x: 0, y: 0, z: 0, radius: 4.8 };
+  let siteB = { id: 'B', x: 0, y: UPPER_Y, z: 0, radius: 5.0 };
+  const bCells = [];
+
+  // Outer perimeter fence (just outside grid so it never overlaps any cell!)
+  const borderH = 10;
+  boxes.push({ x: 0, y: borderH / 2, z: -MAP_HALF - 1, w: MAP_HALF * 2 + 4, h: borderH, d: 2, type: 'border' });
+  boxes.push({ x: 0, y: borderH / 2, z: MAP_HALF + 1, w: MAP_HALF * 2 + 4, h: borderH, d: 2, type: 'border' });
+  boxes.push({ x: -MAP_HALF - 1, y: borderH / 2, z: 0, w: 2, h: borderH, d: MAP_HALF * 2, type: 'border' });
+  boxes.push({ x: MAP_HALF + 1, y: borderH / 2, z: 0, w: 2, h: borderH, d: MAP_HALF * 2, type: 'border' });
+
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      const ch = GRID[r][c];
+      const { x, z } = cellCenter(c, r);
+
+      if (ch === '.') {
+        // Solid full-height sandstone wall block (white void on diagram)
+        boxes.push({ x, y: 4.2, z, w: CELL, h: 8.4, d: CELL, type: 'wall' });
+      } else if (ch === 'U' || ch === 'B') {
+        boxes.push({ x, y: UPPER_Y / 2, z, w: CELL, h: UPPER_Y, d: CELL, type: 'plat' });
+        waypoints.push({ x, y: UPPER_Y, z });
+        if (ch === 'B') bCells.push({ x, z });
+      } else if (ch === 'O') {
+        // Overpass Bridge: thin upper slab ONLY at y = 2.45..3.0 (completely open underneath!)
+        boxes.push({ x, y: UPPER_Y - DECK_H / 2, z, w: CELL, h: DECK_H, d: CELL, type: 'bridge' });
+        // Low side parapets along North/South edges of bridge top
+        boxes.push({ x, y: UPPER_Y + 0.55, z: z - CELL / 2 + 0.28, w: CELL, h: 1.1, d: 0.56, type: 'parapet' });
+        boxes.push({ x, y: UPPER_Y + 0.55, z: z + CELL / 2 - 0.28, w: CELL, h: 1.1, d: 0.56, type: 'parapet' });
+        waypoints.push({ x, y: 0, z });
+        waypoints.push({ x, y: UPPER_Y, z });
+      } else if (ch === 'N' || ch === 'S' || ch === 'E' || ch === 'W') {
+        boxes.push(...makeStairSteps(c, r, ch, 6));
+        waypoints.push({ x, y: UPPER_Y / 2, z });
+      } else if (ch === 'L' || ch === 'A' || ch === 'C' || ch === 'T') {
+        if ((r + c) % 2 === 0 || ch !== 'L') {
+          waypoints.push({ x, y: 0, z });
+        }
+        if (ch === 'A') siteA = { id: 'A', x, y: 0, z, radius: 5.0 };
+        if (ch === 'C') ctSpawns.push({ x, z }, { x: x - 2, z: z - 2 }, { x: x + 2, z: z - 2 }, { x: x - 2, z: z + 2 }, { x: x + 2, z: z + 2 });
+        if (ch === 'T') tSpawns.push({ x, z });
+      }
+    }
+  }
+
+  // Center Site B between its two cells
+  if (bCells.length > 0) {
+    siteB = {
+      id: 'B',
+      x: bCells.reduce((s, p) => s + p.x, 0) / bCells.length,
+      y: UPPER_Y,
+      z: bCells.reduce((s, p) => s + p.z, 0) / bCells.length,
+      radius: 5.0
+    };
+  }
+
+  // Expand T spawns neatly across the two 'T' cells + adjacent lower row 12 col 4
+  const extraT = [];
+  if (tSpawns.length >= 2) {
+    extraT.push(
+      tSpawns[0],
+      tSpawns[1],
+      { x: tSpawns[0].x, z: tSpawns[0].z - 2.2 },
+      { x: tSpawns[1].x, z: tSpawns[1].z - 2.2 },
+      { x: (tSpawns[0].x + tSpawns[1].x) / 2, z: tSpawns[0].z + 1.8 }
+    );
+  }
+
+  // Add subtle cover crates strictly inside wide clear cells (never blocking stairs/doorways!)
+  const aPos = cellCenter(1, 1);
+  boxes.push({ x: aPos.x - 1.8, y: 0.9, z: aPos.z + 1.8, w: 2.2, h: 1.8, d: 2.2, type: 'crate' });
+  const bPos = cellCenter(10, 2);
+  boxes.push({ x: bPos.x + 1.6, y: UPPER_Y + 0.9, z: bPos.z - 1.6, w: 2.2, h: 1.8, d: 2.2, type: 'crate' });
+  const midPos = cellCenter(4, 5);
+  boxes.push({ x: midPos.x + 2.0, y: 0.95, z: midPos.z, w: 2.0, h: 1.9, d: 2.0, type: 'crate' });
+
+  return {
+    boxes,
+    ctSpawns: ctSpawns.slice(0, 5),
+    tSpawns: extraT.length ? extraT : tSpawns,
+    waypoints,
+    bombSites: { A: siteA, B: siteB }
+  };
+}
+
+const BUILT = buildFromGrid();
+export const MAP_BOXES = BUILT.boxes;
+export const CT_SPAWNS = BUILT.ctSpawns;
+export const T_SPAWNS = BUILT.tSpawns;
+export const WAYPOINTS = BUILT.waypoints;
+export const BOMB_SITES = BUILT.bombSites;
+
+export const COLLIDERS = MAP_BOXES.map(b => ({
+  minX: b.x - b.w / 2,
+  maxX: b.x + b.w / 2,
+  minY: b.y - b.h / 2,
+  maxY: b.y + b.h / 2,
+  minZ: b.z - b.d / 2,
+  maxZ: b.z + b.d / 2,
+  type: b.type
+}));
+
+export function getCallout(pos) {
+  const c = Math.floor((pos.x + MAP_HALF) / CELL);
+  const r = Math.floor((pos.z + MAP_HALF) / CELL);
+  const ch = GRID[r]?.[c];
+  if (ch === 'A') return 'A SITE';
+  if (ch === 'B') return 'B SITE';
+  if (ch === 'C') return 'CT SPAWN';
+  if (ch === 'T') return 'T SPAWN';
+  if (ch === 'O') return pos.y > 1.5 ? 'OVERPASS BRIDGE' : 'LOWER UNDERPASS';
+  if (ch === 'N' || ch === 'S' || ch === 'E' || ch === 'W') return 'STAIRS';
+  if (c <= 1 && r >= 4) return 'UPPER WEST';
+  if (c === 4 && r >= 3 && r <= 9) return 'LOWER MID';
+  if (r <= 2 && c >= 5) return 'UPPER NORTH';
+  if (c >= 6 && c <= 8 && r >= 4 && r <= 8) return 'UPPER MID';
+  if (c >= 9 && r >= 4) return 'LOWER EAST';
+  return 'DUST OVERPASS';
+}
+
+export function buildMapMeshes(THREE, group, textures) {
+  // Base desert lower-level ground
+  const ground = new THREE.Mesh(
+    new THREE.PlaneGeometry(MAP_HALF * 2, MAP_HALF * 2),
+    textures.groundMat(20, 20)
+  );
+  ground.rotation.x = -Math.PI / 2;
+  ground.receiveShadow = true;
+  group.add(ground);
+
+  // Outer sand apron
+  const outer = new THREE.Mesh(
+    new THREE.PlaneGeometry(240, 240),
+    new THREE.MeshStandardMaterial({ color: 0xcab082, roughness: 0.98 })
+  );
+  outer.rotation.x = -Math.PI / 2;
+  outer.position.y = -0.15;
+  group.add(outer);
+
+  // Bomb Site A (Lower) & Site B (Upper) painted decals + rings
+  const decalGeo = new THREE.PlaneGeometry(5.0, 5.0);
+  const ringGeo = new THREE.RingGeometry(4.65, 5.0, 40);
+  const ringMat = new THREE.MeshBasicMaterial({ color: 0xff3b2f, side: THREE.DoubleSide, transparent: true, opacity: 0.85 });
+
+  for (const [key, tex] of [['A', textures.siteA], ['B', textures.siteB]]) {
+    const s = BOMB_SITES[key];
+    const decal = new THREE.Mesh(decalGeo, new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0.95 }));
+    decal.rotation.x = -Math.PI / 2;
+    decal.position.set(s.x, s.y + 0.03, s.z);
+    group.add(decal);
+    const ring = new THREE.Mesh(ringGeo, ringMat);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(s.x, s.y + 0.04, s.z);
+    group.add(ring);
+  }
+
+  const mats = {
+    wall: textures.wallMat(),
+    plat: textures.platMat(1, 1),
+    bridge: textures.tunnelMat(1, 1),
+    parapet: textures.platMat(1, 1),
+    crate: textures.crateMat(),
+    border: textures.borderMat()
+  };
+
+  for (const b of MAP_BOXES) {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(b.w, b.h, b.d), mats[b.type] || mats.wall);
+    mesh.position.set(b.x, b.y, b.z);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    group.add(mesh);
+  }
+
+  // Painted orange crossing arrow right on the Overpass Bridge deck!
+  const ov = cellCenter(4, 8);
+  const ac = document.createElement('canvas');
+  ac.width = 256; ac.height = 64;
+  const actx = ac.getContext('2d');
+  actx.fillStyle = '#ff7a1a';
+  actx.fillRect(10, 22, 180, 20);
+  actx.beginPath();
+  actx.moveTo(190, 6); actx.lineTo(246, 32); actx.lineTo(190, 58);
+  actx.closePath(); actx.fill();
+  const arrow = new THREE.Mesh(
+    new THREE.PlaneGeometry(CELL * 0.95, 1.9),
+    new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(ac), transparent: true, opacity: 0.9 })
+  );
+  arrow.rotation.x = -Math.PI / 2;
+  arrow.position.set(ov.x, UPPER_Y + 0.03, ov.z);
+  group.add(arrow);
+
+  // Warm lantern under the Overpass Bridge
+  const lamp = new THREE.PointLight(0xffbe6b, 4.5, 20);
+  lamp.position.set(ov.x, 2.05, ov.z);
+  group.add(lamp);
+  const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.2, 8, 8), new THREE.MeshBasicMaterial({ color: 0xffe4a8 }));
+  bulb.position.set(ov.x, 2.32, ov.z);
+  group.add(bulb);
+
+  // Subtle East B connector stairs check -> notice row 3 col 11 needs stairs UP North!
+  // Distant skyline buildings beyond outer fence
+  const pal = [0xd8b88c, 0xc9a374, 0xe4cca3, 0xb89265];
+  [[-66,-56,18,24,14],[12,-66,22,28,14],[62,-54,20,22,16],[66,8,14,24,22],[-66,18,16,22,20],[0,66,26,20,14]].forEach(([x,z,w,h,d],i)=>{
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w,h,d), new THREE.MeshStandardMaterial({color:pal[i%pal.length],roughness:0.92}));
+    m.position.set(x, h/2, z);
+    group.add(m);
+  });
+}

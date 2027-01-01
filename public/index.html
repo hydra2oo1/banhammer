@@ -23,13 +23,13 @@
     <div class="scope-h"></div>
   </div>
 
-  <!-- TITLE / LOBBY MENU -->
+  <!-- TITLE / MAIN MENU -->
   <div id="menu-overlay">
     <div class="menu-box">
       <div class="menu-badge">VAC STATUS: DISABLED // EST. 2004</div>
       <div class="menu-title">BANHAMMER '04</div>
       <div class="menu-sub">
-        <strong>Bomb Defusal (de_dust2_04)</strong> — Plant or defuse the C4, download cheats from the sketchy in-game browser, and call an Admin Trial before your friends ban you.
+        <strong>Bomb Defusal (de_dust2)</strong> — Create a custom lobby with friends, download cheats from the sketchy in-game browser, and call Admin Trials before getting banned.
       </div>
       <div class="form-grid">
         <div class="field">
@@ -37,27 +37,20 @@
           <input id="inp-name" type="text" maxlength="18" value="DefinitelyLegit" />
         </div>
         <div class="field">
-          <label>TEAM</label>
+          <label>STARTING TEAM</label>
           <select id="inp-team">
             <option value="CT">Counter-Terrorists (CT)</option>
             <option value="T">Terrorists (T)</option>
           </select>
         </div>
-        <div class="field">
-          <label>MODE</label>
-          <select id="inp-mode">
-            <option value="solo">Solo vs AI Bots (Instant)</option>
-            <option value="multi">Multiplayer Lobby + Bots</option>
-          </select>
-        </div>
-        <div class="field">
-          <label>SERVER ROOM CODE</label>
-          <input id="inp-room" type="text" maxlength="14" value="DE_DUST2_04" />
-        </div>
       </div>
-      <div class="menu-actions">
-        <button id="btn-play" class="btn-primary">JOIN SERVER</button>
-        <button id="btn-mute" class="btn-secondary">SFX: ON</button>
+      <div class="menu-actions menu-actions-stack">
+        <button id="btn-create-lobby" class="btn-primary">CREATE LOBBY</button>
+        <div class="menu-actions">
+          <button id="btn-open-join" class="btn-secondary" style="flex:1;">JOIN LOBBY</button>
+          <button id="btn-play" class="btn-secondary" style="flex:1;">QUICK PLAY (SOLO)</button>
+          <button id="btn-open-settings" class="btn-secondary">SETTINGS</button>
+        </div>
       </div>
       <div class="lan-info" id="lan-info">
         <span>LAN Friends: loading server IP...</span>
@@ -70,13 +63,216 @@
         <div><kbd>Space</kbd> Jump / Bhop</div>
         <div><kbd>Shift</kbd> Walk</div>
         <div><kbd>Ctrl</kbd> Crouch</div>
-        <div><kbd>B</kbd> Cheat Browser</div>
+        <div><kbd>B</kbd> Hacks / Buy</div>
+        <div><kbd>G</kbd> Buy Guns</div>
         <div><kbd>C</kbd> Cheat Menu</div>
         <div><kbd>E</kbd> Plant / Defuse</div>
         <div><kbd>V</kbd> Hackusate</div>
         <div><kbd>Tab</kbd> Scoreboard</div>
-        <div><kbd>T</kbd> Chat</div>
-        <div><kbd>R</kbd> Reload</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- JOIN LOBBY BROWSER -->
+  <div id="join-overlay" class="hidden">
+    <div class="lobby-box" style="max-width:580px;">
+      <div class="lobby-header">
+        <div>
+          <div class="menu-badge" style="margin-bottom:4px;">SERVER BROWSER</div>
+          <h2 class="lobby-title">JOIN A LOBBY</h2>
+        </div>
+        <button id="btn-join-back" class="btn-secondary" style="padding:6px 12px;">BACK</button>
+      </div>
+      <div class="join-code-row">
+        <input id="inp-join-code" type="text" maxlength="16" placeholder="ENTER ROOM CODE (e.g. DUST2)" value="DE_DUST2_04" />
+        <button id="btn-join-code" class="btn-primary" style="flex:0 0 auto;padding:10px 18px;font-size:14px;">JOIN</button>
+      </div>
+      <div id="join-error" class="lobby-error hidden"></div>
+      <div class="rooms-header">
+        <span>ACTIVE LOBBIES</span>
+        <button id="btn-refresh-rooms" class="btn-secondary" style="padding:3px 9px;font-size:11px;">REFRESH</button>
+      </div>
+      <div id="rooms-list" class="rooms-list"></div>
+    </div>
+  </div>
+
+  <!-- CREATE / WAITING ROOM LOBBY -->
+  <div id="lobby-overlay" class="hidden">
+    <div class="lobby-box">
+      <div class="lobby-header">
+        <div>
+          <div class="menu-badge" id="lobby-role-badge" style="margin-bottom:4px;">HOST LOBBY</div>
+          <h2 class="lobby-title">ROOM: <span id="lobby-room-code">DE_DUST2_04</span></h2>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <button id="btn-copy-invite" class="btn-secondary" style="padding:7px 12px;font-size:11px;">COPY INVITE LINK</button>
+          <button id="btn-lobby-leave" class="btn-secondary" style="padding:7px 12px;font-size:11px;">LEAVE</button>
+        </div>
+      </div>
+
+      <div class="lobby-code-setup" id="lobby-code-setup">
+        <div class="field" style="flex:1;">
+          <label>ROOM CODE</label>
+          <input id="inp-lobby-code" type="text" maxlength="16" value="DE_DUST2_04" />
+        </div>
+        <div class="field" style="width:170px;">
+          <label>LOBBY TYPE</label>
+          <select id="inp-lobby-type">
+            <option value="multi">Multiplayer (Online/LAN)</option>
+            <option value="solo">Solo vs Bots</option>
+          </select>
+        </div>
+        <button id="btn-rand-code" class="btn-secondary" style="align-self:flex-end;padding:9px 11px;font-size:11px;">RANDOM</button>
+        <button id="btn-open-room" class="btn-primary" style="align-self:flex-end;flex:0 0 auto;padding:9px 16px;font-size:13px;">OPEN ROOM</button>
+      </div>
+
+      <div class="lobby-grid">
+        <!-- Left: Live Team Rosters -->
+        <div class="lobby-panel">
+          <div class="panel-heading">
+            <span>PLAYERS (<span id="lobby-player-count">1</span>/<span id="lobby-max-players">8</span>)</span>
+            <span id="lobby-conn-status" class="status-pill">LOCAL</span>
+          </div>
+          <div class="team-columns">
+            <div class="team-col">
+              <div class="team-col-head ct">CT <span id="lobby-ct-cnt">(0)</span></div>
+              <div id="lobby-roster-ct" class="team-roster"></div>
+              <button id="btn-switch-ct" class="team-switch-btn ct">JOIN CT</button>
+            </div>
+            <div class="team-col">
+              <div class="team-col-head t">T <span id="lobby-t-cnt">(0)</span></div>
+              <div id="lobby-roster-t" class="team-roster"></div>
+              <button id="btn-switch-t" class="team-switch-btn t">JOIN T</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right: Full Match Settings -->
+        <div class="lobby-panel">
+          <div class="panel-heading">
+            <span>MATCH SETTINGS</span>
+            <span id="lobby-settings-note" style="color:#aaa;font-size:10px;">HOST CONTROLS</span>
+          </div>
+          <div class="settings-grid">
+            <div class="field" style="grid-column: span 2;">
+              <label>MAP</label>
+              <select id="set-mapId">
+                <option value="overpass" selected>Dust Overpass (Your 2-Level Map!)</option>
+                <option value="dust2">de_dust2 Pro (Classic CS2-Style)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>TEAM SIZE</label>
+              <select id="set-teamSize">
+                <option value="1">1v1 (2 max)</option>
+                <option value="2">2v2 (4 max)</option>
+                <option value="3">3v3 (6 max)</option>
+                <option value="4" selected>4v4 (8 max)</option>
+                <option value="5">5v5 (10 max)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>BOT BACKFILL</label>
+              <select id="set-botBackfill">
+                <option value="1" selected>ON (Fill empty slots)</option>
+                <option value="0">OFF (Humans only)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>SECRET BOT CHEATERS</label>
+              <select id="set-botCheaters">
+                <option value="0">0 (All Legit Bots)</option>
+                <option value="1">1 Cheater Bot</option>
+                <option value="2">2 Cheater Bots</option>
+                <option value="3" selected>3 Cheater Bots</option>
+                <option value="4">4 Cheater Bots</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>ROUNDS TO WIN</label>
+              <select id="set-roundsToWin">
+                <option value="3">First to 3</option>
+                <option value="5">First to 5</option>
+                <option value="7" selected>First to 7</option>
+                <option value="10">First to 10</option>
+                <option value="13">First to 13</option>
+                <option value="0">Endless</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>ROUND TIME</label>
+              <select id="set-roundTime">
+                <option value="45">45s (Fast)</option>
+                <option value="60">60s</option>
+                <option value="90" selected>90s (Default)</option>
+                <option value="120">120s</option>
+                <option value="180">180s</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>BUY / FREEZE TIME</label>
+              <select id="set-freezeTime">
+                <option value="0">0s (Instant)</option>
+                <option value="3">3s</option>
+                <option value="4" selected>4s (Default)</option>
+                <option value="8">8s</option>
+                <option value="15">15s</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>BOMB TIMER</label>
+              <select id="set-bombTimer">
+                <option value="25">25s (Panic!)</option>
+                <option value="35">35s</option>
+                <option value="40" selected>40s (Default)</option>
+                <option value="45">45s</option>
+                <option value="60">60s</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>STARTING CASH</label>
+              <select id="set-startingMoney">
+                <option value="800">$800 (Pistol Round)</option>
+                <option value="2000">$2000</option>
+                <option value="3500" selected>$3500 (Default)</option>
+                <option value="8000">$8000 (Rich)</option>
+                <option value="16000">$16000 (Max Cash)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>HACKS ALLOWED</label>
+              <select id="set-hacksEnabled">
+                <option value="1" selected>ON (Cheat Browser)</option>
+                <option value="0">OFF (Legit Only)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>HACKUSATIONS / TRIALS</label>
+              <select id="set-hackusationsEnabled">
+                <option value="1" selected>ON (Admin Ban Votes)</option>
+                <option value="0">OFF (No Bans)</option>
+              </select>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="lobby-footer">
+        <span id="lobby-wait-msg" style="font-size:12px;color:#b8b0a0;">Configure your rules, invite friends, and start!</span>
+        <button id="btn-start-match" class="btn-primary" style="flex:0 0 220px;">START MATCH</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MATCH OVER OVERLAY -->
+  <div id="match-over-overlay" class="hidden">
+    <div class="menu-box" style="text-align:center;max-width:460px;">
+      <div class="menu-badge">MATCH COMPLETE</div>
+      <div id="match-over-title" class="menu-title" style="font-size:32px;">CT WINS MATCH!</div>
+      <div id="match-over-score" class="menu-sub" style="font-size:18px;font-weight:bold;color:#fff;">7 — 4</div>
+      <div class="menu-actions" style="justify-content:center;">
+        <button id="btn-match-rematch" class="btn-primary">PLAY AGAIN</button>
+        <button id="btn-match-lobby" class="btn-secondary">BACK TO LOBBY</button>
       </div>
     </div>
   </div>
@@ -84,7 +280,7 @@
   <!-- IN-GAME HUD -->
   <div id="hud" class="hidden">
     <div id="radar-wrap">
-      <canvas id="radar-canvas" width="148" height="148"></canvas>
+      <canvas id="radar-canvas" width="176" height="176"></canvas>
     </div>
     <div id="radar-label">de_dust2_04</div>
 
@@ -110,7 +306,7 @@
     </div>
 
     <div id="action-prompts">
-      [E] Plant/Defuse &nbsp;|&nbsp; [B] Hacks &amp; Buy &nbsp;|&nbsp; [G] Buy Guns &nbsp;|&nbsp; [C] Cheats &nbsp;|&nbsp; [V] Hackusate &nbsp;|&nbsp; [Tab] Scoreboard
+      [E] Plant/Defuse &nbsp;|&nbsp; [B] Hacks &amp; Buy &nbsp;|&nbsp; [G] Buy Guns &nbsp;|&nbsp; [C] Cheats &nbsp;|&nbsp; [V] Hackusate &nbsp;|&nbsp; [O] Settings
     </div>
 
     <div id="hud-bottom">
@@ -239,8 +435,9 @@
         </thead>
         <tbody id="sb-body"></tbody>
       </table>
-      <div style="font-size:11px;color:#999;text-align:right;">
-        Hold/press [Tab] to close • Click [HACKUSATE] to call an Admin Trial
+      <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;color:#999;">
+        <button id="btn-sb-settings" class="btn-secondary" style="padding:4px 10px;font-size:11px;">SETTINGS [O]</button>
+        <span>Press [Tab] to close • Click [HACKUSATE] to call an Admin Trial</span>
       </div>
     </div>
   </div>
@@ -264,6 +461,107 @@
         <button id="btn-vote-inno" class="vote-btn innocent">[2] INNOCENT (<span id="vote-inno-cnt">0</span>)</button>
       </div>
       <div class="trial-timer-bar"><div id="trial-timer-fill"></div></div>
+    </div>
+  </div>
+
+  <!-- SETTINGS MENU (AIM / CONTROLS / SOUND) -->
+  <div id="settings-overlay" class="hidden">
+    <div class="settings-box">
+      <div class="lobby-header" style="margin-bottom:10px;">
+        <div>
+          <div class="menu-badge" style="margin-bottom:4px;">PREFERENCES // SAVED LOCALLY</div>
+          <h2 class="lobby-title">SETTINGS</h2>
+        </div>
+        <button id="btn-close-settings" class="btn-secondary" style="padding:6px 14px;">DONE</button>
+      </div>
+
+      <div class="browser-tabs" style="margin-bottom:12px;">
+        <button id="stab-aim" class="b-tab active">AIM &amp; CROSSHAIR</button>
+        <button id="stab-controls" class="b-tab">CONTROLS</button>
+        <button id="stab-sound" class="b-tab">SOUND</button>
+      </div>
+
+      <!-- AIM TAB -->
+      <div id="spanel-aim" class="spanel">
+        <div class="slider-row">
+          <label>MOUSE SENSITIVITY <strong id="val-sens">1.00</strong></label>
+          <input id="opt-sens" type="range" min="0.2" max="3.0" step="0.05" value="1.0" />
+        </div>
+        <div class="slider-row">
+          <label>AWP SCOPE SENSITIVITY <strong id="val-scope-sens">0.70</strong></label>
+          <input id="opt-scope-sens" type="range" min="0.2" max="2.0" step="0.05" value="0.7" />
+        </div>
+        <div class="toggle-row">
+          <label>INVERT Y-AXIS</label>
+          <button id="opt-invert-y" class="btn-secondary toggle-btn">OFF</button>
+        </div>
+        <div class="crosshair-config">
+          <div>
+            <div class="field" style="margin-bottom:8px;">
+              <label>CROSSHAIR COLOR</label>
+              <select id="opt-ch-color">
+                <option value="#39ff14">Classic Green</option>
+                <option value="#00f0ff">Neon Cyan</option>
+                <option value="#ffba26">CS Amber</option>
+                <option value="#ff3c3c">Red</option>
+                <option value="#ffffff">White</option>
+              </select>
+            </div>
+            <div class="slider-row">
+              <label>CROSSHAIR SIZE <strong id="val-ch-size">7</strong></label>
+              <input id="opt-ch-size" type="range" min="4" max="14" step="1" value="7" />
+            </div>
+            <div class="slider-row">
+              <label>CROSSHAIR GAP <strong id="val-ch-gap">5</strong></label>
+              <input id="opt-ch-gap" type="range" min="2" max="12" step="1" value="5" />
+            </div>
+          </div>
+          <div class="ch-preview-box">
+            <canvas id="ch-preview" width="120" height="120"></canvas>
+            <span>PREVIEW</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- CONTROLS TAB -->
+      <div id="spanel-controls" class="spanel hidden">
+        <div class="toggle-row" style="margin-bottom:10px;">
+          <label>CROUCH MODE</label>
+          <button id="opt-crouch-mode" class="btn-secondary toggle-btn">HOLD</button>
+        </div>
+        <div id="keybinds-grid" class="keybinds-grid"></div>
+        <div style="margin-top:10px;text-align:right;">
+          <button id="btn-reset-binds" class="btn-secondary" style="padding:6px 12px;font-size:11px;">RESET DEFAULTS</button>
+        </div>
+      </div>
+
+      <!-- SOUND TAB -->
+      <div id="spanel-sound" class="spanel hidden">
+        <div class="toggle-row" style="margin-bottom:10px;">
+          <label>AUDIO OUTPUT</label>
+          <button id="btn-mute" class="btn-secondary toggle-btn">SFX: ON</button>
+        </div>
+        <div class="slider-row">
+          <label>MASTER VOLUME <strong id="val-vol-master">80%</strong></label>
+          <input id="opt-vol-master" type="range" min="0" max="100" step="1" value="80" />
+        </div>
+        <div class="slider-row">
+          <label>GUNSHOTS &amp; COMBAT SFX <strong id="val-vol-sfx">100%</strong></label>
+          <input id="opt-vol-sfx" type="range" min="0" max="100" step="1" value="100" />
+        </div>
+        <div class="slider-row">
+          <label>FOOTSTEPS &amp; C4 BOMB <strong id="val-vol-env">90%</strong></label>
+          <input id="opt-vol-env" type="range" min="0" max="100" step="1" value="90" />
+        </div>
+        <div class="slider-row">
+          <label>UI &amp; CHEAT SOUNDS <strong id="val-vol-ui">85%</strong></label>
+          <input id="opt-vol-ui" type="range" min="0" max="100" step="1" value="85" />
+        </div>
+        <div style="display:flex;gap:8px;margin-top:12px;">
+          <button id="btn-test-shot" class="btn-secondary" style="padding:7px 12px;font-size:11px;">TEST GUNSHOT</button>
+          <button id="btn-test-ui" class="btn-secondary" style="padding:7px 12px;font-size:11px;">TEST UI CHIME</button>
+        </div>
+      </div>
     </div>
   </div>
 

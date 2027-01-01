@@ -1,13 +1,14 @@
-// CS2-style de_dust2 Pro map: PBR surfaces, multi-level elevation, arches, pergolas, lanterns & skyline
-// North (-Z) = CT side | South (+Z) = T side | East (+X) = A Site | West (-X) = B Site
-export const MAP_HALF = 48;
+// Multi-map manager supporting both Dust 2 Pro ("dust2") and the uploaded 2-level map ("overpass")
+import * as CUSTOM from './map_custom.js';
 
-export const BOMB_SITES = {
+export let ACTIVE_MAP_ID = 'overpass';
+export let MAP_HALF = 48;
+export let BOMB_SITES = {
   A: { id: 'A', x: 30, y: 1.0, z: -26, radius: 5.4 },
   B: { id: 'B', x: -31, y: 0.0, z: -25, radius: 5.2 }
 };
 
-export function getCallout(pos) {
+function getDust2Callout(pos) {
   const { x, z } = pos;
   if (z > 31 && x > -16 && x < 16) return 'T SPAWN';
   if (z > 14 && z <= 31 && Math.abs(x) <= 6) return 'SUICIDE';
@@ -24,7 +25,11 @@ export function getCallout(pos) {
   return 'de_dust2';
 }
 
-export const MAP_BOXES = [
+export function getCallout(pos) {
+  return ACTIVE_MAP_ID === 'overpass' ? CUSTOM.getCallout(pos) : getDust2Callout(pos);
+}
+
+const DUST2_BOXES = [
   // ============ OUTER BOUNDARIES ============
   { x: 0, y: 5.5, z: -MAP_HALF, w: MAP_HALF * 2, h: 11, d: 2, type: 'border' },
   { x: 0, y: 5.5, z: MAP_HALF, w: MAP_HALF * 2, h: 11, d: 2, type: 'border' },
@@ -112,15 +117,15 @@ export const MAP_BOXES = [
   { x: -39, y: 1.85, z: -38, w: 3.6, h: 1.9, d: 3.0, type: 'crate' }
 ];
 
-export const CT_SPAWNS = [
+const DUST2_CT_SPAWNS = [
   { x: -3, z: -38 }, { x: 2, z: -38 }, { x: 7, z: -38 }, { x: -8, z: -38 }, { x: 0, z: -42 }
 ];
 
-export const T_SPAWNS = [
+const DUST2_T_SPAWNS = [
   { x: -3, z: 41 }, { x: 2, z: 41 }, { x: 7, z: 41 }, { x: -8, z: 41 }, { x: 0, z: 43 }
 ];
 
-export const WAYPOINTS = [
+const DUST2_WAYPOINTS = [
   { x: 0, z: 36 }, { x: 0, z: 24 }, { x: 0, z: 14 },
   { x: 0, z: 4 }, { x: 0, z: -12 }, { x: 6, z: 2 }, { x: -6, z: 2 },
   { x: 0, z: -26 }, { x: 0, z: -35 }, { x: -12, z: -24 }, { x: 10, z: -30 },
@@ -132,15 +137,55 @@ export const WAYPOINTS = [
   { x: -14, z: 2 }
 ];
 
-export const COLLIDERS = MAP_BOXES.map(b => ({
-  minX: b.x - b.w / 2,
-  maxX: b.x + b.w / 2,
-  minY: b.y - b.h / 2,
-  maxY: b.y + b.h / 2,
-  minZ: b.z - b.d / 2,
-  maxZ: b.z + b.d / 2,
-  type: b.type
-}));
+const DUST2_BOMB_SITES = {
+  A: { id: 'A', x: 30, y: 1.0, z: -26, radius: 5.4 },
+  B: { id: 'B', x: -31, y: 0.0, z: -25, radius: 5.2 }
+};
+
+export let MAP_BOXES = DUST2_BOXES;
+export let CT_SPAWNS = DUST2_CT_SPAWNS;
+export let T_SPAWNS = DUST2_T_SPAWNS;
+export let WAYPOINTS = DUST2_WAYPOINTS;
+export let COLLIDERS = [];
+
+let activeMapGroup = null;
+let lastThreeRef = null;
+let lastSceneRef = null;
+let lastTexturesRef = null;
+
+function syncMapData(mapId) {
+  ACTIVE_MAP_ID = mapId === 'dust2' ? 'dust2' : 'overpass';
+  if (ACTIVE_MAP_ID === 'overpass') {
+    MAP_HALF = CUSTOM.MAP_HALF;
+    BOMB_SITES = CUSTOM.BOMB_SITES;
+    MAP_BOXES = CUSTOM.MAP_BOXES;
+    CT_SPAWNS = CUSTOM.CT_SPAWNS;
+    T_SPAWNS = CUSTOM.T_SPAWNS;
+    WAYPOINTS = CUSTOM.WAYPOINTS;
+    COLLIDERS = CUSTOM.COLLIDERS;
+  } else {
+    MAP_HALF = 48;
+    BOMB_SITES = DUST2_BOMB_SITES;
+    MAP_BOXES = DUST2_BOXES;
+    CT_SPAWNS = DUST2_CT_SPAWNS;
+    T_SPAWNS = DUST2_T_SPAWNS;
+    WAYPOINTS = DUST2_WAYPOINTS;
+    COLLIDERS = DUST2_BOXES.map(b => ({
+      minX: b.x - b.w / 2, maxX: b.x + b.w / 2,
+      minY: b.y - b.h / 2, maxY: b.y + b.h / 2,
+      minZ: b.z - b.d / 2, maxZ: b.z + b.d / 2,
+      type: b.type
+    }));
+  }
+}
+syncMapData('overpass');
+
+export function setActiveMap(mapId) {
+  syncMapData(mapId);
+  if (lastThreeRef && lastSceneRef && lastTexturesRef) {
+    buildMapMeshes(lastThreeRef, lastSceneRef, lastTexturesRef);
+  }
+}
 
 // ---- Architectural & atmospheric prop helpers ----
 function addSkylineBuildings(THREE, scene) {
@@ -257,11 +302,29 @@ function addSandbags(THREE, scene, x, y, z, rotY = 0) {
 }
 
 export function buildMapMeshes(THREE, scene, textures) {
+  lastThreeRef = THREE;
+  lastSceneRef = scene;
+  lastTexturesRef = textures;
+
+  if (activeMapGroup) {
+    scene.remove(activeMapGroup);
+    activeMapGroup = null;
+  }
+
+  const group = new THREE.Group();
+  activeMapGroup = group;
+  scene.add(group);
+
+  if (ACTIVE_MAP_ID === 'overpass') {
+    CUSTOM.buildMapMeshes(THREE, group, textures);
+    return;
+  }
+
   // Ground plane
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(MAP_HALF * 2, MAP_HALF * 2), textures.groundMat(24, 24));
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;
-  scene.add(ground);
+  group.add(ground);
 
   // Outer desert sand apron around skyline
   const outerGround = new THREE.Mesh(
@@ -270,7 +333,7 @@ export function buildMapMeshes(THREE, scene, textures) {
   );
   outerGround.rotation.x = -Math.PI / 2;
   outerGround.position.y = -0.15;
-  scene.add(outerGround);
+  group.add(outerGround);
 
   // Bomb Site decals & pulsing zone rings
   const decalGeo = new THREE.PlaneGeometry(5.2, 5.2);
@@ -280,20 +343,20 @@ export function buildMapMeshes(THREE, scene, textures) {
   const siteA = new THREE.Mesh(decalGeo, new THREE.MeshBasicMaterial({ map: textures.siteA, transparent: true, opacity: 0.95 }));
   siteA.rotation.x = -Math.PI / 2;
   siteA.position.set(BOMB_SITES.A.x, BOMB_SITES.A.y + 0.03, BOMB_SITES.A.z);
-  scene.add(siteA);
+  group.add(siteA);
   const ringA = new THREE.Mesh(ringGeo, ringMat);
   ringA.rotation.x = -Math.PI / 2;
   ringA.position.set(BOMB_SITES.A.x, BOMB_SITES.A.y + 0.04, BOMB_SITES.A.z);
-  scene.add(ringA);
+  group.add(ringA);
 
   const siteB = new THREE.Mesh(decalGeo, new THREE.MeshBasicMaterial({ map: textures.siteB, transparent: true, opacity: 0.95 }));
   siteB.rotation.x = -Math.PI / 2;
   siteB.position.set(BOMB_SITES.B.x, BOMB_SITES.B.y + 0.03, BOMB_SITES.B.z);
-  scene.add(siteB);
+  group.add(siteB);
   const ringB = new THREE.Mesh(ringGeo, ringMat);
   ringB.rotation.x = -Math.PI / 2;
   ringB.position.set(BOMB_SITES.B.x, BOMB_SITES.B.y + 0.04, BOMB_SITES.B.z);
-  scene.add(ringB);
+  group.add(ringB);
 
   const mats = {
     wall: textures.wallMat(),
@@ -310,45 +373,45 @@ export function buildMapMeshes(THREE, scene, textures) {
     mesh.position.set(b.x, b.y, b.z);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
-    scene.add(mesh);
+    group.add(mesh);
   }
 
   // City skyline silhouette beyond outer walls
-  addSkylineBuildings(THREE, scene);
+  addSkylineBuildings(THREE, group);
 
   // Palm trees & canopies for real CS2 sunlit atmosphere
-  addPalmTree(THREE, scene, -14, 38);
-  addPalmTree(THREE, scene, 18, 36);
-  addPalmTree(THREE, scene, 42, -39);
-  addPalmTree(THREE, scene, -12, -36);
+  addPalmTree(THREE, group, -14, 38);
+  addPalmTree(THREE, group, 18, 36);
+  addPalmTree(THREE, group, 42, -39);
+  addPalmTree(THREE, group, -12, -36);
 
-  addShadeCanopy(THREE, scene, 32, 6.2, -10, 12, 8, 0xb85232);
-  addShadeCanopy(THREE, scene, -6, 6.0, 4, 10, 7, 0xc98a3a);
+  addShadeCanopy(THREE, group, 32, 6.2, -10, 12, 8, 0xb85232);
+  addShadeCanopy(THREE, group, -6, 6.0, 4, 10, 7, 0xc98a3a);
 
   // Warm hanging tunnel lights inside Upper B Tunnels
   const tunnelLamp1 = new THREE.PointLight(0xffb86b, 4.5, 22);
   tunnelLamp1.position.set(-34, 5.4, 14);
-  scene.add(tunnelLamp1);
+  group.add(tunnelLamp1);
   const bulbMesh = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 8), new THREE.MeshBasicMaterial({ color: 0xffdf99 }));
   bulbMesh.position.set(-34, 5.75, 14);
-  scene.add(bulbMesh);
+  group.add(bulbMesh);
 
   // Cars, barrels & sandbags
-  addCarProp(THREE, scene, 42, -6, 0.08);
-  addCarProp(THREE, scene, -41, -15, -0.15);
-  addBarrel(THREE, scene, 41, 0, 14, 0x265985);
-  addBarrel(THREE, scene, 42.3, 0, 13.4, 0x7d3d28);
-  addBarrel(THREE, scene, 36.5, 1.0, -32, 0x265985);
-  addBarrel(THREE, scene, -38, 0, -24, 0x265985);
-  addBarrel(THREE, scene, -39.2, 0, -23.1, 0x7d3d28);
-  addSandbags(THREE, scene, 26, 1.0, -20, 0.2);
-  addSandbags(THREE, scene, -23, 0, -20, -0.3);
+  addCarProp(THREE, group, 42, -6, 0.08);
+  addCarProp(THREE, group, -41, -15, -0.15);
+  addBarrel(THREE, group, 41, 0, 14, 0x265985);
+  addBarrel(THREE, group, 42.3, 0, 13.4, 0x7d3d28);
+  addBarrel(THREE, group, 36.5, 1.0, -32, 0x265985);
+  addBarrel(THREE, group, -38, 0, -24, 0x265985);
+  addBarrel(THREE, group, -39.2, 0, -23.1, 0x7d3d28);
+  addSandbags(THREE, group, 26, 1.0, -20, 0.2);
+  addSandbags(THREE, group, -23, 0, -20, -0.3);
 
   // Overhead cables across Mid
   const wireMat = new THREE.LineBasicMaterial({ color: 0x2c2824 });
   for (const z of [-10, 8, 22]) {
     const pts = [new THREE.Vector3(-18, 6.2, z), new THREE.Vector3(0, 5.3, z), new THREE.Vector3(18, 6.2, z)];
-    scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), wireMat));
+    group.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), wireMat));
   }
 }
 

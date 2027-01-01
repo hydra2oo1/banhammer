@@ -4,10 +4,10 @@ import { sound } from './audio.js';
 import { createTextures } from './textures.js';
 import { CHEATS, CHEAT_BY_ID } from './cheats.js';
 import {
-  MAP_HALF, CT_SPAWNS, T_SPAWNS, WAYPOINTS, BOMB_SITES,
-  buildMapMeshes, raycastMap, resolveCircleCollisions, getFloorHeight, getCallout
+  MAP_HALF, MAP_BOXES, CT_SPAWNS, T_SPAWNS, WAYPOINTS, BOMB_SITES,
+  buildMapMeshes, raycastMap, resolveCircleCollisions, getFloorHeight, getCallout, setActiveMap
 } from './map.js';
-import { createCharacterMesh, createViewmodels } from './models.js';
+import { createCharacterMesh, createViewmodels, animateCharacter } from './models.js';
 import { createSkyDome, VfxManager } from './vfx.js';
 import { NetClient } from './net.js';
 
@@ -102,6 +102,15 @@ let walkBob = 0;
 let drawAnim = 1;
 let slashAnim = 0;
 let reloadSfxStage = 0;
+let animClock = 0;
+let swayX = 0;
+let swayY = 0;
+let turnRoll = 0;
+let strafeTilt = 0;
+let landDip = 0;
+let wasGrounded = true;
+let prevYaw = 0;
+let prevPitch = 0;
 
 // Upgraded multi-part CS first-person viewmodels attached to camera
 const vm = createViewmodels(THREE);
@@ -192,12 +201,32 @@ scene.add(localModel.group);
 // Entities: bots + remote peers
 const entities = new Map(); // id -> entity
 
-// Match scores & Bomb Defusal round state
-const ROUND_FREEZE_TIME = 3.5;
-const ROUND_LIVE_TIME = 90;
-const BOMB_EXPLODE_TIME = 40;
+// Match scores, Bomb Defusal round state & customizable Lobby settings
 const PLANT_DURATION = 3.0;
 const DEFUSE_DURATION = 4.5;
+
+const DEFAULT_LOBBY_SETTINGS = {
+  mapId: 'overpass',
+  teamSize: 4,
+  botBackfill: true,
+  botCheaters: 3,
+  roundsToWin: 7,
+  roundTime: 90,
+  freezeTime: 4,
+  bombTimer: 40,
+  startingMoney: 3500,
+  hacksEnabled: true,
+  hackusationsEnabled: true
+};
+
+let lobbySettings = { ...DEFAULT_LOBBY_SETTINGS };
+let lobbyRoster = [];
+let inLobby = false;
+let matchOver = false;
+
+let ROUND_FREEZE_TIME = lobbySettings.freezeTime;
+let ROUND_LIVE_TIME = lobbySettings.roundTime;
+let BOMB_EXPLODE_TIME = lobbySettings.bombTimer;
 
 let scoreCT = 0;
 let scoreT = 0;
@@ -245,6 +274,203 @@ scene.add(c4Group);
 let lastStateSend = 0;
 let mouseDown = false;
 let menuAngle = 0;
+
+// ================== USER PREFERENCES (SAVED IN LOCALSTORAGE) ==================
+const PREFS_KEY = 'banhammer04_prefs_v1';
+const DEFAULT_BINDS = {
+  forward: 'KeyW',
+  back: 'KeyS',
+  left: 'KeyA',
+  right: 'KeyD',
+  jump: 'Space',
+  walk: 'ShiftLeft',
+  crouch: 'ControlLeft',
+  reload: 'KeyR',
+  interact: 'KeyE',
+  browser: 'KeyB',
+  buy: 'KeyG',
+  cheatMenu: 'KeyC',
+  hackusate: 'KeyV',
+  scoreboard: 'Tab',
+  chat: 'KeyT',
+  settings: 'KeyO'
+};
+const BIND_LABELS = {
+  forward: 'Move Forward',
+  back: 'Move Back',
+  left: 'Strafe Left',
+  right: 'Strafe Right',
+  jump: 'Jump / Bhop',
+  walk: 'Walk (Slow)',
+  crouch: 'Crouch',
+  reload: 'Reload',
+  interact: 'Plant / Defuse C4',
+  browser: 'Hacks & Buy',
+  buy: 'Weapon Buy Menu',
+  cheatMenu: 'Quick Cheat Menu',
+  hackusate: 'Hackusate',
+  scoreboard: 'Scoreboard',
+  chat: 'Chat',
+  settings: 'Settings Menu'
+};
+
+const DEFAULT_PREFS = {
+  sens: 1.0,
+  scopeSens: 0.7,
+  invertY: false,
+  chColor: '#39ff14',
+  chSize: 7,
+  chGap: 5,
+  crouchMode: 'hold', // 'hold' | 'toggle'
+  masterVol: 80,
+  sfxVol: 100,
+  envVol: 90,
+  uiVol: 85,
+  muted: false,
+  binds: { ...DEFAULT_BINDS }
+};
+
+function loadPrefs() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(PREFS_KEY) || '{}');
+    return {
+      ...DEFAULT_PREFS,
+      ...raw,
+      binds: { ...DEFAULT_BINDS, ...(raw.binds || {}) }
+    };
+  } catch {
+    return { ...DEFAULT_PREFS, binds: { ...DEFAULT_BINDS } };
+  }
+}
+
+let userPrefs = loadPrefs();
+let settingsOpen = false;
+let listeningBind = null;
+let crouchToggled = false;
+
+function savePrefs() {
+  try { localStorage.setItem(PREFS_KEY, JSON.stringify(userPrefs)); } catch (_) {}
+}
+
+function applyAudioPrefs() {
+  sound.setVolumes({
+    master: userPrefs.masterVol / 100,
+    sfx: userPrefs.sfxVol / 100,
+    env: userPrefs.envVol / 100,
+    ui: userPrefs.uiVol / 100,
+    muted: userPrefs.muted
+  });
+  if ($('btn-mute')) $('btn-mute').textContent = `SFX: ${userPrefs.muted ? 'OFF' : 'ON'}`;
+}
+applyAudioPrefs();
+
+function formatKeyCode(code) {
+  if (!code) return 'NONE';
+  if (code.startsWith('Key')) return code.slice(3);
+  if (code.startsWith('Digit')) return code.slice(5);
+  if (code === 'ControlLeft' || code === 'ControlRight') return 'CTRL';
+  if (code === 'ShiftLeft' || code === 'ShiftRight') return 'SHIFT';
+  if (code === 'AltLeft' || code === 'AltRight') return 'ALT';
+  return code.toUpperCase();
+}
+
+function isBindDown(action) {
+  const code = userPrefs.binds[action];
+  if (code === 'ControlLeft') return !!(keys['ControlLeft'] || keys['ControlRight']);
+  if (code === 'ShiftLeft') return !!(keys['ShiftLeft'] || keys['ShiftRight']);
+  return !!keys[code];
+}
+
+function drawCrosshairPreview() {
+  const c = $('ch-preview');
+  if (!c) return;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, c.width, c.height);
+  const cx = c.width / 2;
+  const cy = c.height / 2;
+  const gap = userPrefs.chGap;
+  const len = userPrefs.chSize;
+  ctx.strokeStyle = userPrefs.chColor;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(cx - gap - len, cy); ctx.lineTo(cx - gap, cy);
+  ctx.moveTo(cx + gap, cy); ctx.lineTo(cx + gap + len, cy);
+  ctx.moveTo(cx, cy - gap - len); ctx.lineTo(cx, cy - gap);
+  ctx.moveTo(cx, cy + gap); ctx.lineTo(cx, cy + gap + len);
+  ctx.stroke();
+}
+
+function renderKeybindsUI() {
+  const grid = $('keybinds-grid');
+  if (!grid) return;
+  grid.innerHTML = '';
+  for (const action of Object.keys(DEFAULT_BINDS)) {
+    const row = document.createElement('div');
+    row.className = 'bind-row';
+    const active = listeningBind === action;
+    row.innerHTML = `
+      <span>${BIND_LABELS[action]}</span>
+      <button class="bind-key${active ? ' listening' : ''}" data-act="${action}">
+        ${active ? 'PRESS...' : formatKeyCode(userPrefs.binds[action])}
+      </button>
+    `;
+    row.querySelector('button').onclick = () => {
+      listeningBind = action;
+      renderKeybindsUI();
+    };
+    grid.appendChild(row);
+  }
+}
+
+function syncSettingsUI() {
+  $('opt-sens').value = String(userPrefs.sens);
+  $('val-sens').textContent = Number(userPrefs.sens).toFixed(2);
+  $('opt-scope-sens').value = String(userPrefs.scopeSens);
+  $('val-scope-sens').textContent = Number(userPrefs.scopeSens).toFixed(2);
+  $('opt-invert-y').textContent = userPrefs.invertY ? 'ON' : 'OFF';
+  $('opt-ch-color').value = userPrefs.chColor;
+  $('opt-ch-size').value = String(userPrefs.chSize);
+  $('val-ch-size').textContent = String(userPrefs.chSize);
+  $('opt-ch-gap').value = String(userPrefs.chGap);
+  $('val-ch-gap').textContent = String(userPrefs.chGap);
+  $('opt-crouch-mode').textContent = userPrefs.crouchMode === 'toggle' ? 'TOGGLE' : 'HOLD';
+  $('opt-vol-master').value = String(userPrefs.masterVol);
+  $('val-vol-master').textContent = `${userPrefs.masterVol}%`;
+  $('opt-vol-sfx').value = String(userPrefs.sfxVol);
+  $('val-vol-sfx').textContent = `${userPrefs.sfxVol}%`;
+  $('opt-vol-env').value = String(userPrefs.envVol);
+  $('val-vol-env').textContent = `${userPrefs.envVol}%`;
+  $('opt-vol-ui').value = String(userPrefs.uiVol);
+  $('val-vol-ui').textContent = `${userPrefs.uiVol}%`;
+  $('btn-mute').textContent = `SFX: ${userPrefs.muted ? 'OFF' : 'ON'}`;
+  drawCrosshairPreview();
+  renderKeybindsUI();
+}
+
+function openSettingsModal(tab = null) {
+  settingsOpen = true;
+  listeningBind = null;
+  if (document.pointerLockElement) document.exitPointerLock();
+  if (tab) setSettingsTab(tab);
+  syncSettingsUI();
+  $('settings-overlay').classList.remove('hidden');
+}
+
+function closeSettingsModal() {
+  settingsOpen = false;
+  listeningBind = null;
+  $('settings-overlay').classList.add('hidden');
+  if (inGame && !browserOpen && !cheatMenuOpen && !scoreboardOpen && !chatOpen && !trialActive) {
+    requestLock();
+  }
+}
+
+function setSettingsTab(tab) {
+  ['aim', 'controls', 'sound'].forEach(t => {
+    $('stab-' + t).classList.toggle('active', t === tab);
+    $('spanel-' + t).classList.toggle('hidden', t !== tab);
+  });
+}
 
 // Keys
 const keys = {};
@@ -522,6 +748,9 @@ function respawnLocal() {
   player.vel.set(0, 0, 0);
   player.yaw = player.team === 'CT' ? Math.PI : 0;
   player.pitch = 0;
+  prevYaw = player.yaw;
+  prevPitch = 0;
+  swayX = 0; swayY = 0; turnRoll = 0; strafeTilt = 0; landDip = 0;
   player.hp = 100;
   player.alive = true;
   player.reloading = 0;
@@ -588,19 +817,20 @@ function populateBots() {
     return n;
   };
 
-  // Fill to 4v4
+  // Fill each team up to lobbySettings.teamSize (if botBackfill is enabled)
+  const targetPerTeam = lobbySettings.teamSize || 4;
   const ctCount = (player.team === 'CT' ? 1 : 0) + Array.from(entities.values()).filter(e => !e.isBot && e.team === 'CT').length;
   const tCount = (player.team === 'T' ? 1 : 0) + Array.from(entities.values()).filter(e => !e.isBot && e.team === 'T').length;
-  const needCT = Math.max(0, 4 - ctCount);
-  const needT = Math.max(0, 4 - tCount);
+  const needCT = lobbySettings.botBackfill ? Math.max(0, targetPerTeam - ctCount) : 0;
+  const needT = lobbySettings.botBackfill ? Math.max(0, targetPerTeam - tCount) : 0;
 
   const created = [];
   for (let i = 0; i < needCT; i++) created.push(spawnBot('CT', pickName()));
   for (let i = 0; i < needT; i++) created.push(spawnBot('T', pickName()));
 
-  // Secretly give 2-3 random bots cheats (subtle, medium, or rage spinbot!)
+  // Secretly give bots cheats based on lobbySettings (0 if hacks disabled!)
   const shuffled = created.sort(() => Math.random() - 0.5);
-  const numCheaters = Math.min(shuffled.length, 3);
+  const numCheaters = lobbySettings.hacksEnabled ? Math.min(shuffled.length, lobbySettings.botCheaters ?? 3) : 0;
   for (let i = 0; i < numCheaters; i++) {
     const b = shuffled[i];
     if (i === 0) {
@@ -808,9 +1038,13 @@ function getLivingByTeam(team) {
 }
 
 function startNewRound(increment = false) {
+  if (matchOver) return;
   if (increment) roundNum++;
-  roundPhase = 'freeze';
-  roundTimer = ROUND_FREEZE_TIME;
+  ROUND_FREEZE_TIME = lobbySettings.freezeTime;
+  ROUND_LIVE_TIME = lobbySettings.roundTime;
+  BOMB_EXPLODE_TIME = lobbySettings.bombTimer;
+  roundPhase = ROUND_FREEZE_TIME > 0 ? 'freeze' : 'live';
+  roundTimer = ROUND_FREEZE_TIME > 0 ? ROUND_FREEZE_TIME : ROUND_LIVE_TIME;
   plantProgress = 0;
   defuseProgress = 0;
   botPlantProgress = 0;
@@ -838,6 +1072,10 @@ function startNewRound(increment = false) {
     if (ent.isBot && !ent.banned) {
       const slot = ent.team === 'CT' ? ctSlot++ : tSlot++;
       ent.pos.copy(getRandomSpawn(ent.team, slot));
+      ent.yaw = ent.team === 'CT' ? Math.PI : 0;
+      ent.model.group.position.copy(ent.pos);
+      ent.model.group.rotation.y = ent.yaw;
+      if (ent.model.animState) ent.model.animState.facingYaw = ent.yaw;
       ent.hp = 100;
       ent.alive = true;
       ent.model.group.visible = true;
@@ -893,6 +1131,25 @@ function endRound(winnerTeam, reason) {
   if (net.connected && net.isHost) {
     net.send({ type: 'round_event', event: 'end_round', data: { winnerTeam, reason, scoreCT, scoreT } });
   }
+
+  // Check if match win limit reached!
+  if (lobbySettings.roundsToWin > 0 && (scoreCT >= lobbySettings.roundsToWin || scoreT >= lobbySettings.roundsToWin)) {
+    matchOver = true;
+    setTimeout(() => showMatchOver(winnerTeam), 2400);
+  }
+}
+
+function showMatchOver(winnerTeam) {
+  if (document.pointerLockElement) document.exitPointerLock();
+  closeOverlays();
+  $('round-banner').classList.add('hidden');
+  $('match-over-title').textContent = winnerTeam === 'CT' ? 'CT WINS THE MATCH!' : 'T WINS THE MATCH!';
+  $('match-over-title').style.color = winnerTeam === 'CT' ? '#6ec4ff' : '#ffb347';
+  $('match-over-score').textContent = `CT ${scoreCT} — ${scoreT} T`;
+  const canHost = !net.connected || net.isHost;
+  $('btn-match-rematch').style.display = canHost ? '' : 'none';
+  $('btn-match-lobby').style.display = canHost ? '' : 'none';
+  $('match-over-overlay').classList.remove('hidden');
 }
 
 function plantBombAt(pos, siteId, planterName) {
@@ -1028,6 +1285,10 @@ function damageLocal(dmg, attackerName, attackerId, attackerTeam, weaponId, hs, 
 
 // ================== HACKUSATION & ADMIN TRIAL ==================
 function callHackusation(targetId) {
+  if (!lobbySettings.hackusationsEnabled) {
+    addChat('WARN', 'Hackusations are disabled in this lobby.', 'WARN');
+    return;
+  }
   if (trialActive) {
     addChat('WARN', 'An Admin Trial is already running!', 'WARN');
     return;
@@ -1261,13 +1522,16 @@ function closeOverlays() {
   browserOpen = false;
   cheatMenuOpen = false;
   scoreboardOpen = false;
+  settingsOpen = false;
+  listeningBind = null;
   $('browser-overlay').classList.add('hidden');
   $('cheat-menu').classList.add('hidden');
   $('scoreboard').classList.add('hidden');
+  $('settings-overlay').classList.add('hidden');
 }
 
 function requestLock() {
-  if (!inGame || browserOpen || cheatMenuOpen || scoreboardOpen || chatOpen || trialActive) return;
+  if (!inGame || browserOpen || cheatMenuOpen || scoreboardOpen || settingsOpen || chatOpen || trialActive) return;
   try {
     const p = gameCanvas.requestPointerLock?.();
     if (p && typeof p.catch === 'function') p.catch(() => {});
@@ -1278,7 +1542,7 @@ function requestLock() {
 
 document.addEventListener('pointerlockchange', () => {
   pointerLocked = document.pointerLockElement === gameCanvas;
-  $('lock-banner').classList.toggle('hidden', !inGame || pointerLocked || browserOpen || cheatMenuOpen || scoreboardOpen || chatOpen || !!trialActive);
+  $('lock-banner').classList.toggle('hidden', !inGame || pointerLocked || browserOpen || cheatMenuOpen || scoreboardOpen || settingsOpen || chatOpen || !!trialActive);
 });
 
 $('lock-banner').onclick = requestLock;
@@ -1293,7 +1557,7 @@ function cycleSpectate(dir = 1) {
 
 gameCanvas.addEventListener('contextmenu', (e) => e.preventDefault());
 gameCanvas.addEventListener('mousedown', (e) => {
-  if (!inGame || browserOpen || cheatMenuOpen || scoreboardOpen || chatOpen || trialActive) return;
+  if (!inGame || browserOpen || cheatMenuOpen || scoreboardOpen || settingsOpen || chatOpen || trialActive) return;
   sound.ensure();
   if (!player.alive) {
     if (e.button === 0) cycleSpectate(1);
@@ -1320,13 +1584,34 @@ window.addEventListener('mouseup', (e) => {
 });
 
 window.addEventListener('mousemove', (e) => {
-  if (!pointerLocked || !inGame) return;
-  const sens = 0.0022;
+  if (!pointerLocked || !inGame || settingsOpen) return;
+  const baseSens = 0.0022 * userPrefs.sens;
+  const sens = (isScoped && player.weapon === 'awp') ? baseSens * userPrefs.scopeSens : baseSens;
+  const ySign = userPrefs.invertY ? -1 : 1;
   player.yaw -= e.movementX * sens;
-  player.pitch = Math.max(-Math.PI / 2 + 0.06, Math.min(Math.PI / 2 - 0.06, player.pitch - e.movementY * sens));
+  player.pitch = Math.max(-Math.PI / 2 + 0.06, Math.min(Math.PI / 2 - 0.06, player.pitch - e.movementY * sens * ySign));
 });
 
 window.addEventListener('keydown', (e) => {
+  // Capture key rebinding inside Settings -> Controls
+  if (settingsOpen && listeningBind) {
+    e.preventDefault();
+    if (e.code !== 'Escape') {
+      userPrefs.binds[listeningBind] = e.code;
+      savePrefs();
+      sound.playToggle(true);
+    }
+    listeningBind = null;
+    renderKeybindsUI();
+    return;
+  }
+
+  if (settingsOpen && (e.code === 'Escape' || e.code === userPrefs.binds.settings)) {
+    e.preventDefault();
+    closeSettingsModal();
+    return;
+  }
+
   if (!inGame) return;
 
   if (chatOpen) {
@@ -1352,6 +1637,13 @@ window.addEventListener('keydown', (e) => {
 
   keys[e.code] = true;
 
+  const binds = userPrefs.binds;
+
+  // Toggle crouch mode handling
+  if (userPrefs.crouchMode === 'toggle' && (e.code === binds.crouch || (binds.crouch === 'ControlLeft' && e.code === 'ControlRight')) && !e.repeat) {
+    crouchToggled = !crouchToggled;
+  }
+
   if (trialActive) {
     if (e.key === '1') castVote('BAN');
     if (e.key === '2') castVote('INNOCENT');
@@ -1359,16 +1651,16 @@ window.addEventListener('keydown', (e) => {
   }
 
   // Spectator controls while dead
-  if (!player.alive && !browserOpen && !cheatMenuOpen && !scoreboardOpen) {
-    if (e.code === 'KeyA' || e.code === 'ArrowLeft') {
+  if (!player.alive && !browserOpen && !cheatMenuOpen && !scoreboardOpen && !settingsOpen) {
+    if (e.code === binds.left || e.code === 'ArrowLeft') {
       cycleSpectate(-1);
       return;
     }
-    if (e.code === 'KeyD' || e.code === 'ArrowRight') {
+    if (e.code === binds.right || e.code === 'ArrowRight') {
       cycleSpectate(1);
       return;
     }
-    if (e.code === 'Space') {
+    if (e.code === binds.jump) {
       e.preventDefault();
       spectateFirstPerson = !spectateFirstPerson;
       $('spec-mode-lbl').textContent = spectateFirstPerson ? '1st Person' : '3rd Person';
@@ -1376,9 +1668,13 @@ window.addEventListener('keydown', (e) => {
     }
   }
 
-  if (e.code === 'KeyB' || e.code === 'KeyG') {
+  if (e.code === binds.settings) {
     e.preventDefault();
-    const wantTab = e.code === 'KeyG' ? 'buy' : 'cheats';
+    if (settingsOpen) closeSettingsModal();
+    else { closeOverlays(); openSettingsModal(); }
+  } else if (e.code === binds.browser || e.code === binds.buy) {
+    e.preventDefault();
+    const wantTab = (e.code === binds.buy || !lobbySettings.hacksEnabled) ? 'buy' : 'cheats';
     if (browserOpen && browserTab === wantTab) {
       closeOverlays();
       requestLock();
@@ -1389,8 +1685,12 @@ window.addEventListener('keydown', (e) => {
       $('browser-overlay').classList.remove('hidden');
       if (document.pointerLockElement) document.exitPointerLock();
     }
-  } else if (e.code === 'KeyC') {
+  } else if (e.code === binds.cheatMenu) {
     e.preventDefault();
+    if (!lobbySettings.hacksEnabled) {
+      addChat('WARN', 'Hacks are disabled in this lobby!', 'WARN');
+      return;
+    }
     cheatMenuOpen = !cheatMenuOpen;
     if (cheatMenuOpen) {
       renderCheatMenu();
@@ -1400,7 +1700,7 @@ window.addEventListener('keydown', (e) => {
       $('cheat-menu').classList.add('hidden');
       requestLock();
     }
-  } else if (e.code === 'Tab') {
+  } else if (e.code === binds.scoreboard) {
     e.preventDefault();
     scoreboardOpen = !scoreboardOpen;
     if (scoreboardOpen) {
@@ -1411,13 +1711,13 @@ window.addEventListener('keydown', (e) => {
       $('scoreboard').classList.add('hidden');
       requestLock();
     }
-  } else if (e.code === 'KeyT') {
+  } else if (e.code === binds.chat) {
     e.preventDefault();
     chatOpen = true;
     if (document.pointerLockElement) document.exitPointerLock();
     $('chat-input').classList.remove('hidden');
     setTimeout(() => $('chat-input').focus(), 10);
-  } else if (e.code === 'KeyV') {
+  } else if (e.code === binds.hackusate) {
     if (player.lastKiller && !player.alive) {
       callHackusation(player.lastKiller.id);
     } else {
@@ -1427,11 +1727,11 @@ window.addEventListener('keydown', (e) => {
       if (document.pointerLockElement) document.exitPointerLock();
     }
   } else if (e.code === 'Escape') {
-    if (browserOpen || cheatMenuOpen || scoreboardOpen) {
+    if (browserOpen || cheatMenuOpen || scoreboardOpen || settingsOpen) {
       closeOverlays();
       requestLock();
     }
-  } else if (e.code === 'KeyR') {
+  } else if (e.code === binds.reload) {
     startReload();
   } else if (e.key === '1') switchWeapon('ak47');
   else if (e.key === '2') switchWeapon('awp');
@@ -1470,22 +1770,306 @@ $('btn-death-accuse').onclick = () => {
   if (player.lastKiller) callHackusation(player.lastKiller.id);
 };
 $('btn-mute').onclick = () => {
-  sound.muted = !sound.muted;
-  $('btn-mute').textContent = `SFX: ${sound.muted ? 'OFF' : 'ON'}`;
+  userPrefs.muted = !userPrefs.muted;
+  applyAudioPrefs();
+  savePrefs();
 };
 
-// ================== START GAME ==================
-$('btn-play').onclick = async () => {
-  sound.ensure();
-  player.name = $('inp-name').value.trim() || 'DefinitelyLegit';
-  player.team = $('inp-team').value === 'T' ? 'T' : 'CT';
-  mode = $('inp-mode').value;
-  roomId = ($('inp-room').value.trim() || 'DE_DUST2_04').toUpperCase();
+// Settings menu bindings
+$('btn-open-settings').onclick = () => { sound.ensure(); openSettingsModal('aim'); };
+$('btn-sb-settings').onclick = () => { closeOverlays(); openSettingsModal(); };
+$('btn-close-settings').onclick = closeSettingsModal;
+['aim', 'controls', 'sound'].forEach(t => {
+  $('stab-' + t).onclick = () => setSettingsTab(t);
+});
 
+$('opt-sens').oninput = (e) => {
+  userPrefs.sens = parseFloat(e.target.value);
+  $('val-sens').textContent = userPrefs.sens.toFixed(2);
+  savePrefs();
+};
+$('opt-scope-sens').oninput = (e) => {
+  userPrefs.scopeSens = parseFloat(e.target.value);
+  $('val-scope-sens').textContent = userPrefs.scopeSens.toFixed(2);
+  savePrefs();
+};
+$('opt-invert-y').onclick = () => {
+  userPrefs.invertY = !userPrefs.invertY;
+  $('opt-invert-y').textContent = userPrefs.invertY ? 'ON' : 'OFF';
+  savePrefs();
+};
+$('opt-ch-color').onchange = (e) => {
+  userPrefs.chColor = e.target.value;
+  drawCrosshairPreview();
+  savePrefs();
+};
+$('opt-ch-size').oninput = (e) => {
+  userPrefs.chSize = parseInt(e.target.value, 10);
+  $('val-ch-size').textContent = String(userPrefs.chSize);
+  drawCrosshairPreview();
+  savePrefs();
+};
+$('opt-ch-gap').oninput = (e) => {
+  userPrefs.chGap = parseInt(e.target.value, 10);
+  $('val-ch-gap').textContent = String(userPrefs.chGap);
+  drawCrosshairPreview();
+  savePrefs();
+};
+$('opt-crouch-mode').onclick = () => {
+  userPrefs.crouchMode = userPrefs.crouchMode === 'toggle' ? 'hold' : 'toggle';
+  crouchToggled = false;
+  $('opt-crouch-mode').textContent = userPrefs.crouchMode === 'toggle' ? 'TOGGLE' : 'HOLD';
+  savePrefs();
+};
+$('btn-reset-binds').onclick = () => {
+  userPrefs.binds = { ...DEFAULT_BINDS };
+  userPrefs.crouchMode = 'hold';
+  crouchToggled = false;
+  listeningBind = null;
+  savePrefs();
+  syncSettingsUI();
+  sound.playToggle(true);
+};
+$('opt-vol-master').oninput = (e) => {
+  userPrefs.masterVol = parseInt(e.target.value, 10);
+  $('val-vol-master').textContent = `${userPrefs.masterVol}%`;
+  applyAudioPrefs();
+  savePrefs();
+};
+$('opt-vol-sfx').oninput = (e) => {
+  userPrefs.sfxVol = parseInt(e.target.value, 10);
+  $('val-vol-sfx').textContent = `${userPrefs.sfxVol}%`;
+  applyAudioPrefs();
+  savePrefs();
+};
+$('opt-vol-env').oninput = (e) => {
+  userPrefs.envVol = parseInt(e.target.value, 10);
+  $('val-vol-env').textContent = `${userPrefs.envVol}%`;
+  applyAudioPrefs();
+  savePrefs();
+};
+$('opt-vol-ui').oninput = (e) => {
+  userPrefs.uiVol = parseInt(e.target.value, 10);
+  $('val-vol-ui').textContent = `${userPrefs.uiVol}%`;
+  applyAudioPrefs();
+  savePrefs();
+};
+$('btn-test-shot').onclick = () => { sound.ensure(); sound.playShot('ak47', 0.5); };
+$('btn-test-ui').onclick = () => { sound.ensure(); sound.playDownload(); };
+
+// ================== LOBBY & MATCH LAUNCH SYSTEM ==================
+const SETTING_IDS = [
+  'mapId', 'teamSize', 'botBackfill', 'botCheaters', 'roundsToWin',
+  'roundTime', 'freezeTime', 'bombTimer', 'startingMoney',
+  'hacksEnabled', 'hackusationsEnabled'
+];
+
+function readSettingsFromUI() {
+  return {
+    mapId: $('set-mapId').value === 'dust2' ? 'dust2' : 'overpass',
+    teamSize: parseInt($('set-teamSize').value, 10) || 4,
+    botBackfill: $('set-botBackfill').value === '1',
+    botCheaters: parseInt($('set-botCheaters').value, 10) || 0,
+    roundsToWin: parseInt($('set-roundsToWin').value, 10) || 0,
+    roundTime: parseInt($('set-roundTime').value, 10) || 90,
+    freezeTime: parseInt($('set-freezeTime').value, 10) || 0,
+    bombTimer: parseInt($('set-bombTimer').value, 10) || 40,
+    startingMoney: parseInt($('set-startingMoney').value, 10) || 0,
+    hacksEnabled: $('set-hacksEnabled').value === '1',
+    hackusationsEnabled: $('set-hackusationsEnabled').value === '1'
+  };
+}
+
+function applySettingsToUI(s, isHostView) {
+  lobbySettings = { ...DEFAULT_LOBBY_SETTINGS, ...s };
+  $('set-mapId').value = lobbySettings.mapId || 'overpass';
+  $('set-teamSize').value = String(lobbySettings.teamSize);
+  $('set-botBackfill').value = lobbySettings.botBackfill ? '1' : '0';
+  $('set-botCheaters').value = String(lobbySettings.botCheaters);
+  $('set-roundsToWin').value = String(lobbySettings.roundsToWin);
+  $('set-roundTime').value = String(lobbySettings.roundTime);
+  $('set-freezeTime').value = String(lobbySettings.freezeTime);
+  $('set-bombTimer').value = String(lobbySettings.bombTimer);
+  $('set-startingMoney').value = String(lobbySettings.startingMoney);
+  $('set-hacksEnabled').value = lobbySettings.hacksEnabled ? '1' : '0';
+  $('set-hackusationsEnabled').value = lobbySettings.hackusationsEnabled ? '1' : '0';
+
+  SETTING_IDS.forEach(k => {
+    $('set-' + k).disabled = !isHostView;
+  });
+
+  $('lobby-max-players').textContent = String(lobbySettings.teamSize * 2);
+  $('lobby-settings-note').textContent = isHostView ? 'HOST CONTROLS' : 'SYNCED WITH HOST';
+  $('lobby-role-badge').textContent = isHostView ? 'HOST LOBBY' : 'IN LOBBY';
+  $('btn-start-match').disabled = !isHostView;
+  $('btn-start-match').style.opacity = isHostView ? '1' : '0.5';
+  $('lobby-wait-msg').textContent = isHostView
+    ? 'Configure your rules, invite friends, and click Start Match!'
+    : 'Waiting for the host to start the match...';
+
+  renderLobbyRosters();
+}
+
+function renderLobbyRosters() {
+  const ctEl = $('lobby-roster-ct');
+  const tEl = $('lobby-roster-t');
+  ctEl.innerHTML = '';
+  tEl.innerHTML = '';
+
+  const roster = net.connected ? lobbyRoster : [{ id: 'local', name: player.name, team: player.team, isHost: true }];
+  const ctHumans = roster.filter(p => p.team === 'CT');
+  const tHumans = roster.filter(p => p.team === 'T');
+
+  const fillCol = (el, humans) => {
+    for (const h of humans) {
+      const div = document.createElement('div');
+      div.className = 'roster-slot';
+      const isMe = h.id === net.id || h.id === 'local';
+      div.innerHTML = `<span>${escapeHtml(h.name)}${isMe ? ' (YOU)' : ''}</span>${h.isHost ? '<span class="roster-host">HOST</span>' : ''}`;
+      el.appendChild(div);
+    }
+    if (lobbySettings.botBackfill) {
+      const botsNeeded = Math.max(0, lobbySettings.teamSize - humans.length);
+      for (let i = 0; i < botsNeeded; i++) {
+        const div = document.createElement('div');
+        div.className = 'roster-slot bot';
+        div.textContent = '[AI BOT]';
+        el.appendChild(div);
+      }
+    }
+  };
+
+  fillCol(ctEl, ctHumans);
+  fillCol(tEl, tHumans);
+  $('lobby-ct-cnt').textContent = `(${ctHumans.length})`;
+  $('lobby-t-cnt').textContent = `(${tHumans.length})`;
+  $('lobby-player-count').textContent = String(roster.length);
+}
+
+function randomRoomCode() {
+  const words = ['DUST', 'MID', 'BAN', 'VAC', 'RUSH', 'ACE', 'SUS', 'AWP'];
+  const w = words[Math.floor(Math.random() * words.length)];
+  const n = Math.floor(100 + Math.random() * 899);
+  return `${w}_${n}`;
+}
+
+function showLobbyScreen(isHostView, showCodeSetup = false) {
+  inLobby = true;
+  inGame = false;
   $('menu-overlay').classList.add('hidden');
+  $('join-overlay').classList.add('hidden');
+  $('hud').classList.add('hidden');
+  $('chat-wrap').classList.add('hidden');
+  $('match-over-overlay').classList.add('hidden');
+  $('lobby-overlay').classList.remove('hidden');
+  $('lobby-room-code').textContent = roomId;
+  $('inp-lobby-code').value = roomId;
+  $('lobby-code-setup').classList.toggle('hidden', !showCodeSetup);
+  $('lobby-conn-status').textContent = net.connected ? 'ONLINE' : 'LOCAL';
+  applySettingsToUI(lobbySettings, isHostView);
+}
+
+async function fetchActiveRooms() {
+  const list = $('rooms-list');
+  list.innerHTML = '<div style="font-size:12px;color:#999;padding:8px;">Loading active lobbies...</div>';
+  try {
+    const info = await fetch('/api/info').then(r => r.json());
+    const rooms = info.rooms || [];
+    if (rooms.length === 0) {
+      list.innerHTML = '<div style="font-size:12px;color:#999;padding:8px;">No active multiplayer lobbies right now. Create one or enter a code above!</div>';
+      return;
+    }
+    list.innerHTML = '';
+    for (const r of rooms) {
+      const full = r.players >= r.maxPlayers;
+      const row = document.createElement('div');
+      row.className = 'room-row';
+      row.innerHTML = `
+        <div>
+          <strong style="color:#ffba26;">${escapeHtml(r.id)}</strong>
+          <div class="room-row-meta">
+            ${r.mapId === 'dust2' ? 'de_dust2' : 'Dust Overpass'} • Host: ${escapeHtml(r.hostName)} • ${r.teamSize}v${r.teamSize} • ${r.hacksEnabled ? 'HACKS ON' : 'LEGIT ONLY'} • ${r.roundsToWin > 0 ? 'FT' + r.roundsToWin : 'ENDLESS'} • ${r.started ? 'IN MATCH' : 'WAITING'}
+          </div>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <span style="color:${full ? '#ff5555' : '#7dff9b'};font-weight:bold;">${r.players}/${r.maxPlayers}</span>
+          <button class="btn-secondary" style="padding:5px 10px;font-size:11px;" ${full ? 'disabled' : ''}>${full ? 'FULL' : 'JOIN'}</button>
+        </div>
+      `;
+      if (!full) {
+        row.querySelector('button').onclick = () => joinLobbyRoom(r.id);
+      }
+      list.appendChild(row);
+    }
+  } catch (_) {
+    list.innerHTML = '<div style="font-size:12px;color:#ff8080;padding:8px;">Could not reach server. Start node server.js for multiplayer lobbies.</div>';
+  }
+}
+
+async function joinLobbyRoom(code, asCreate = false) {
+  player.name = $('inp-name').value.trim() || 'DefinitelyLegit';
+  roomId = (String(code || 'DE_DUST2_04').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 16)) || 'DE_DUST2_04';
+  $('join-error').classList.add('hidden');
+  try {
+    const welcome = await net.connect(roomId, player.name, player.team, asCreate ? readSettingsFromUI() : null);
+    lobbySettings = { ...DEFAULT_LOBBY_SETTINGS, ...(welcome.settings || {}) };
+    lobbyRoster = welcome.roster || [];
+    mode = 'multi';
+    if (welcome.started && !asCreate) {
+      // Join directly into active match
+      launchMatch(lobbySettings, lobbyRoster);
+    } else {
+      showLobbyScreen(!!welcome.isHost, false);
+    }
+  } catch (err) {
+    $('join-error').textContent = err.message || 'Could not join lobby.';
+    $('join-error').classList.remove('hidden');
+    if (asCreate) {
+      addChat('WARN', 'Server unreachable — using local lobby.', 'WARN');
+      showLobbyScreen(true, false);
+    }
+  }
+}
+
+function launchMatch(settings = lobbySettings, roster = []) {
+  lobbySettings = { ...DEFAULT_LOBBY_SETTINGS, ...settings };
+  setActiveMap(lobbySettings.mapId || 'overpass');
+  bakeTopDownMinimap();
+  ROUND_FREEZE_TIME = lobbySettings.freezeTime;
+  ROUND_LIVE_TIME = lobbySettings.roundTime;
+  BOMB_EXPLODE_TIME = lobbySettings.bombTimer;
+
+  // Reset match scores & player inventory cleanly
+  scoreCT = 0;
+  scoreT = 0;
+  roundNum = 1;
+  matchOver = false;
+  inLobby = false;
+  player.banned = false;
+  player.kills = 0;
+  player.deaths = 0;
+  player.headshots = 0;
+  player.armor = 0;
+  player.hasDefuseKit = false;
+  player.money = lobbySettings.startingMoney;
+  player.ownedWeapons = new Set(['deagle', 'knife']);
+  player.weapon = 'deagle';
+  player.downloadedCheats.clear();
+  player.activeCheats.clear();
+  player.cheatHistory.clear();
+  updateActiveCheatStrip();
+
+  // Hide menus / overlays
+  $('menu-overlay').classList.add('hidden');
+  $('join-overlay').classList.add('hidden');
+  $('lobby-overlay').classList.add('hidden');
+  $('match-over-overlay').classList.add('hidden');
   $('hud').classList.remove('hidden');
   $('chat-wrap').classList.remove('hidden');
-  $('radar-label').textContent = roomId.toLowerCase();
+
+  // Hide H4X tab when hacks disabled
+  $('tab-cheats').classList.toggle('hidden', !lobbySettings.hacksEnabled);
+  if (!lobbySettings.hacksEnabled) setBrowserTab('buy');
 
   inGame = true;
   localModel.torso.material.color.setHex(player.team === 'CT' ? 0x2f5f9e : 0xa86f28);
@@ -1495,31 +2079,184 @@ $('btn-play').onclick = async () => {
     el.classList.toggle('active', el.dataset.w === 'deagle');
   });
 
-  if (mode === 'multi') {
-    try {
-      const welcome = await net.connect(roomId, player.name, player.team);
-      addChat('SYS', `Connected to ${welcome.roomId}! Share LAN link with friends.`, 'SYS');
-      (welcome.roster || []).forEach(p => { if (p.id !== net.id) addRemotePeer(p); });
-      if (net.isHost) populateBots();
-    } catch (_) {
-      addChat('WARN', 'Server unreachable — starting Solo vs AI Bots instead.', 'WARN');
-      populateBots();
-    }
-  } else {
+  // Reset remote peer models cleanly
+  for (const [id, ent] of entities) {
+    scene.remove(ent.model.group);
+    entities.delete(id);
+  }
+  if (net.connected) {
+    (roster || lobbyRoster).forEach(p => { if (p.id !== net.id) addRemotePeer(p); });
+  }
+  if (!net.connected || net.isHost) {
     populateBots();
-    addChat('SYS', 'BOMB DEFUSAL — VAC DISABLED. Press [B] for cheats, [E] to Plant/Defuse, [V] to Hackusate!', 'SYS');
   }
 
+  const ruleTag = `${lobbySettings.teamSize}v${lobbySettings.teamSize} • ${lobbySettings.roundsToWin > 0 ? 'FT' + lobbySettings.roundsToWin : 'ENDLESS'} • ${lobbySettings.hacksEnabled ? 'HACKS ON' : 'LEGIT ONLY'}`;
+  addChat('SYS', `MATCH LIVE (${ruleTag}) — $${lobbySettings.startingMoney} start cash!`, 'SYS');
   startNewRound(false);
   requestLock();
+}
+
+// Menu & Lobby button bindings
+$('btn-create-lobby').onclick = () => {
+  sound.ensure();
+  player.name = $('inp-name').value.trim() || 'DefinitelyLegit';
+  player.team = $('inp-team').value === 'T' ? 'T' : 'CT';
+  net.close();
+  mode = 'multi';
+  roomId = randomRoomCode();
+  lobbyRoster = [{ id: 'local', name: player.name, team: player.team, isHost: true }];
+  showLobbyScreen(true, true);
 };
 
+$('btn-open-join').onclick = () => {
+  sound.ensure();
+  player.name = $('inp-name').value.trim() || 'DefinitelyLegit';
+  player.team = $('inp-team').value === 'T' ? 'T' : 'CT';
+  $('menu-overlay').classList.add('hidden');
+  $('join-overlay').classList.remove('hidden');
+  $('join-error').classList.add('hidden');
+  fetchActiveRooms();
+};
+
+$('btn-join-back').onclick = () => {
+  $('join-overlay').classList.add('hidden');
+  $('menu-overlay').classList.remove('hidden');
+};
+$('btn-refresh-rooms').onclick = fetchActiveRooms;
+$('btn-join-code').onclick = () => joinLobbyRoom($('inp-join-code').value);
+
+$('btn-rand-code').onclick = () => {
+  roomId = randomRoomCode();
+  $('inp-lobby-code').value = roomId;
+  $('lobby-room-code').textContent = roomId;
+};
+
+$('btn-open-room').onclick = async () => {
+  const chosenType = $('inp-lobby-type').value;
+  roomId = ($('inp-lobby-code').value.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 16)) || randomRoomCode();
+  $('lobby-room-code').textContent = roomId;
+  if (chosenType === 'multi') {
+    await joinLobbyRoom(roomId, true);
+  } else {
+    net.close();
+    mode = 'solo';
+    showLobbyScreen(true, false);
+  }
+};
+
+$('btn-copy-invite').onclick = () => {
+  const url = `${location.origin}/?room=${encodeURIComponent(roomId)}`;
+  navigator.clipboard?.writeText(url);
+  $('btn-copy-invite').textContent = 'COPIED!';
+  setTimeout(() => ($('btn-copy-invite').textContent = 'COPY INVITE LINK'), 1400);
+};
+
+$('btn-lobby-leave').onclick = () => {
+  net.close();
+  inLobby = false;
+  $('lobby-overlay').classList.add('hidden');
+  $('menu-overlay').classList.remove('hidden');
+};
+
+$('btn-switch-ct').onclick = () => {
+  player.team = 'CT';
+  if (net.connected) net.send({ type: 'switch_team', team: 'CT' });
+  else renderLobbyRosters();
+};
+$('btn-switch-t').onclick = () => {
+  player.team = 'T';
+  if (net.connected) net.send({ type: 'switch_team', team: 'T' });
+  else renderLobbyRosters();
+};
+
+SETTING_IDS.forEach(k => {
+  $('set-' + k).addEventListener('change', () => {
+    lobbySettings = readSettingsFromUI();
+    $('lobby-max-players').textContent = String(lobbySettings.teamSize * 2);
+    renderLobbyRosters();
+    if (net.connected && net.isHost) {
+      net.send({ type: 'update_settings', settings: lobbySettings });
+    }
+  });
+});
+
+$('btn-start-match').onclick = () => {
+  sound.ensure();
+  lobbySettings = readSettingsFromUI();
+  if (net.connected) {
+    if (net.isHost) net.send({ type: 'start_match', settings: lobbySettings });
+  } else {
+    launchMatch(lobbySettings, []);
+  }
+};
+
+$('btn-match-rematch').onclick = () => {
+  if (net.connected && net.isHost) net.send({ type: 'start_match', settings: lobbySettings });
+  else if (!net.connected) launchMatch(lobbySettings, []);
+};
+
+$('btn-match-lobby').onclick = () => {
+  if (net.connected && net.isHost) {
+    net.send({ type: 'return_to_lobby' });
+  } else if (!net.connected) {
+    showLobbyScreen(true, false);
+  }
+};
+
+// Quick Play Solo instant start
+$('btn-play').onclick = () => {
+  sound.ensure();
+  net.close();
+  mode = 'solo';
+  player.name = $('inp-name').value.trim() || 'DefinitelyLegit';
+  player.team = $('inp-team').value === 'T' ? 'T' : 'CT';
+  roomId = 'SOLO_DUST2';
+  lobbySettings = { ...DEFAULT_LOBBY_SETTINGS };
+  launchMatch(lobbySettings, []);
+};
+
+// Auto-fill invite link ?room=CODE
+const urlRoom = new URLSearchParams(location.search).get('room');
+if (urlRoom) {
+  $('inp-join-code').value = urlRoom.toUpperCase().slice(0, 16);
+  $('menu-overlay').classList.add('hidden');
+  $('join-overlay').classList.remove('hidden');
+  fetchActiveRooms();
+}
+
 // ================== NETWORK HANDLERS ==================
+net.on('lobby_settings', (msg) => {
+  applySettingsToUI(msg.settings, net.isHost);
+});
+net.on('peer_team', (msg) => {
+  if (Array.isArray(msg.roster)) lobbyRoster = msg.roster;
+  renderLobbyRosters();
+});
+net.on('match_start', (msg) => {
+  if (Array.isArray(msg.roster)) lobbyRoster = msg.roster;
+  launchMatch(msg.settings || lobbySettings, lobbyRoster);
+});
+net.on('lobby_return', (msg) => {
+  if (Array.isArray(msg.roster)) lobbyRoster = msg.roster;
+  if (msg.settings) lobbySettings = { ...DEFAULT_LOBBY_SETTINGS, ...msg.settings };
+  showLobbyScreen(net.isHost, false);
+});
 net.on('peer_join', (msg) => {
-  addRemotePeer(msg.player);
-  addChat('SYS', `${msg.player.name} joined the server.`, 'SYS');
+  if (!lobbyRoster.some(p => p.id === msg.player.id)) lobbyRoster.push(msg.player);
+  if (inLobby) renderLobbyRosters();
+  if (inGame) {
+    addRemotePeer(msg.player);
+    addChat('SYS', `${msg.player.name} joined the server.`, 'SYS');
+  }
 });
 net.on('peer_leave', (msg) => {
+  if (msg.newHostId) {
+    net.isHost = msg.newHostId === net.id;
+  }
+  if (Array.isArray(msg.roster)) lobbyRoster = msg.roster;
+  else lobbyRoster = lobbyRoster.filter(p => p.id !== msg.id);
+  if (inLobby) applySettingsToUI(lobbySettings, net.isHost);
   const ent = entities.get(msg.id);
   if (ent) {
     scene.remove(ent.model.group);
@@ -1629,6 +2366,10 @@ net.on('round_event', (msg) => {
     $('round-banner-sub').textContent = d.reason || '';
     $('round-banner').classList.remove('hidden');
     sound.playRoundEnd(d.winnerTeam === 'CT');
+    if (lobbySettings.roundsToWin > 0 && (scoreCT >= lobbySettings.roundsToWin || scoreT >= lobbySettings.roundsToWin)) {
+      matchOver = true;
+      setTimeout(() => showMatchOver(d.winnerTeam), 2400);
+    }
   } else if (msg.event === 'new_round') {
     roundNum = d.roundNum ?? roundNum;
     scoreCT = d.scoreCT ?? scoreCT;
@@ -1640,6 +2381,7 @@ net.on('round_event', (msg) => {
 
 // ================== ROUND & BOMB UPDATE ==================
 function updateRoundAndBomb(dt) {
+  if (matchOver) return;
   if (roundPhase === 'freeze') {
     roundTimer -= dt;
     if (roundTimer <= 0) {
@@ -1827,20 +2569,24 @@ function updateBots(dt) {
     resolveCircleCollisions(bot.pos, 0.45, 1.8);
     bot.pos.y = getFloorHeight(bot.pos.x, bot.pos.z, 0.45, bot.pos.y);
 
-    // Update 3D model
+    // Update 3D model with smooth turning, knee-jointed stride & lean!
     const isSpinning = bot.activeCheats.has('spinbot');
     if (isSpinning) {
       bot.spinAngle += dt * 15;
       bot.spinTicks++;
       bot.susScore += dt * 14;
-      bot.model.group.rotation.y = bot.spinAngle;
-    } else {
-      bot.model.group.rotation.y = bot.yaw;
     }
     bot.model.group.position.copy(bot.pos);
-    bot.walkPhase += moveVec.length() * dt * 2.2;
-    bot.model.legL.rotation.x = Math.sin(bot.walkPhase) * 0.5;
-    bot.model.legR.rotation.x = -Math.sin(bot.walkPhase) * 0.5;
+    animateCharacter(bot.model, {
+      targetYaw: bot.yaw,
+      pitch: bot.pitch || 0,
+      speed: moveVec.length(),
+      dt,
+      time: animClock,
+      crouch: false,
+      grounded: true,
+      spinAngle: isSpinning ? bot.spinAngle : null
+    });
     bot.model.head.scale.setScalar(player.activeCheats.has('bighead') ? 2.2 : 1);
     if (bot.model.bombPack) {
       bot.model.bombPack.visible = bomb.state === 'carried' && bomb.carrierId === bot.id;
@@ -1922,11 +2668,12 @@ function updatePlayer(dt) {
   const canPlant = player.team === 'T' && isLocalCarrier && siteHere && roundPhase === 'live';
   const distToBomb = bomb.state === 'planted' ? Math.hypot(player.pos.x - bomb.pos.x, player.pos.z - bomb.pos.z) : 999;
   const canDefuse = player.team === 'CT' && bomb.state === 'planted' && distToBomb < 2.8 && roundPhase === 'planted';
-  const holdingE = !!keys['KeyE'] && !browserOpen && !chatOpen && !trialActive && !scoreboardOpen;
+  const holdingE = isBindDown('interact') && !browserOpen && !chatOpen && !trialActive && !scoreboardOpen && !settingsOpen;
 
+  const interactKey = formatKeyCode(userPrefs.binds.interact);
   if (canPlant) {
     $('bomb-action-wrap').classList.remove('hidden');
-    $('bomb-action-label').textContent = `HOLD [E] TO PLANT C4 (SITE ${siteHere.id})`;
+    $('bomb-action-label').textContent = `HOLD [${interactKey}] TO PLANT C4 (SITE ${siteHere.id})`;
     if (holdingE) {
       plantProgress += dt;
       plantSoundTimer -= dt;
@@ -1945,7 +2692,7 @@ function updatePlayer(dt) {
   } else if (canDefuse) {
     const reqDefuse = player.hasDefuseKit ? 2.5 : DEFUSE_DURATION;
     $('bomb-action-wrap').classList.remove('hidden');
-    $('bomb-action-label').textContent = player.hasDefuseKit ? 'HOLD [E] TO DEFUSE C4 (KIT 2.5s)' : 'HOLD [E] TO DEFUSE C4';
+    $('bomb-action-label').textContent = player.hasDefuseKit ? `HOLD [${interactKey}] TO DEFUSE C4 (KIT 2.5s)` : `HOLD [${interactKey}] TO DEFUSE C4`;
     if (holdingE) {
       defuseProgress += dt;
       plantSoundTimer -= dt;
@@ -1971,20 +2718,20 @@ function updatePlayer(dt) {
   }
 
   const busyBomb = (canPlant || canDefuse) && holdingE;
-  const canMove = roundPhase !== 'freeze' && !busyBomb && !browserOpen && !chatOpen && !trialActive && !scoreboardOpen;
+  const canMove = roundPhase !== 'freeze' && !busyBomb && !browserOpen && !chatOpen && !trialActive && !scoreboardOpen && !settingsOpen;
   const forward = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
   const right = new THREE.Vector3(Math.cos(player.yaw), 0, -Math.sin(player.yaw));
   const move = new THREE.Vector3();
 
   if (canMove) {
-    if (keys['KeyW']) move.add(forward);
-    if (keys['KeyS']) move.sub(forward);
-    if (keys['KeyD']) move.add(right);
-    if (keys['KeyA']) move.sub(right);
+    if (isBindDown('forward')) move.add(forward);
+    if (isBindDown('back')) move.sub(forward);
+    if (isBindDown('right')) move.add(right);
+    if (isBindDown('left')) move.sub(right);
   }
 
-  player.crouch = canMove && !!(keys['ControlLeft'] || keys['ControlRight']);
-  const walking = canMove && !!(keys['ShiftLeft'] || keys['ShiftRight']);
+  player.crouch = canMove && (userPrefs.crouchMode === 'toggle' ? crouchToggled : isBindDown('crouch'));
+  const walking = canMove && isBindDown('walk');
   const hasSpeed = player.activeCheats.has('speedhack');
   const baseSpeed = player.crouch ? 3.8 : (walking ? 4.5 : 7.8);
   const maxSpeed = baseSpeed * (hasSpeed ? 1.8 : 1.0);
@@ -2007,7 +2754,7 @@ function updatePlayer(dt) {
 
   // Jump & Auto-Bhop
   const bhop = player.activeCheats.has('bhop');
-  if (canMove && keys['Space'] && player.grounded) {
+  if (canMove && isBindDown('jump') && player.grounded) {
     player.vel.y = 7.4;
     player.grounded = false;
     if (bhop) {
@@ -2083,11 +2830,37 @@ function updatePlayer(dt) {
     fireWeapon();
   }
 
-  // Camera placement (1st or 3rd person cheat) + walk bob + trauma shake + FOV feel
+  // Camera placement + figure-8 walk bob + turn sway + strafe bank + land dip + trauma shake
   const speedHoriz = Math.hypot(player.vel.x, player.vel.z);
-  if (player.grounded && speedHoriz > 0.6) walkBob += dt * speedHoriz * 1.45;
-  const bobY = player.grounded ? Math.sin(walkBob) * 0.045 * Math.min(1, speedHoriz / 7) : 0;
-  const bobX = player.grounded ? Math.cos(walkBob * 0.5) * 0.028 * Math.min(1, speedHoriz / 7) : 0;
+  const moveFactor = Math.min(1, speedHoriz / 7.2);
+  if (player.grounded && speedHoriz > 0.5) walkBob += dt * speedHoriz * 1.45;
+  const bobY = player.grounded ? Math.abs(Math.sin(walkBob)) * -0.052 * moveFactor : 0;
+  const bobX = player.grounded ? Math.sin(walkBob) * 0.032 * moveFactor : 0;
+
+  // Landing thud dip when touching down from a jump
+  if (player.grounded && !wasGrounded) {
+    landDip = -0.095;
+  }
+  wasGrounded = player.grounded;
+  landDip += (0 - landDip) * Math.min(1, dt * 10);
+
+  // Smooth mouse turn lag / inertia sway
+  let dYaw = player.yaw - prevYaw;
+  while (dYaw > Math.PI) dYaw -= Math.PI * 2;
+  while (dYaw < -Math.PI) dYaw += Math.PI * 2;
+  const dPitch = player.pitch - prevPitch;
+  prevYaw = player.yaw;
+  prevPitch = player.pitch;
+
+  swayX += (Math.max(-0.08, Math.min(0.08, -dYaw * 0.65)) - swayX) * Math.min(1, dt * 12);
+  swayY += (Math.max(-0.06, Math.min(0.06, -dPitch * 0.55)) - swayY) * Math.min(1, dt * 12);
+  turnRoll += (Math.max(-0.1, Math.min(0.1, dYaw * 0.85)) - turnRoll) * Math.min(1, dt * 11);
+
+  // Subtle CS strafe roll banking when holding left / right
+  const strafeInput = canMove ? ((isBindDown('right') ? 1 : 0) - (isBindDown('left') ? 1 : 0)) : 0;
+  const targetStrafe = -strafeInput * 0.022;
+  strafeTilt += (targetStrafe - strafeTilt) * Math.min(1, dt * 10);
+
   const shake = vfx.trauma * vfx.trauma;
   const sx = (Math.random() - 0.5) * 0.08 * shake;
   const sy = (Math.random() - 0.5) * 0.08 * shake;
@@ -2096,7 +2869,7 @@ function updatePlayer(dt) {
   camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, Math.min(1, dt * 14));
   camera.updateProjectionMatrix();
 
-  const eyeY = player.pos.y + (player.crouch ? 1.15 : 1.62) + bobY;
+  const eyeY = player.pos.y + (player.crouch ? 1.15 : 1.62) + bobY + landDip * 0.55;
   const thirdP = player.activeCheats.has('thirdperson');
   if (thirdP) {
     const offset = new THREE.Vector3(0, 0.7, 3.6).applyEuler(new THREE.Euler(player.pitch * 0.6, player.yaw, 0, 'YXZ'));
@@ -2104,16 +2877,25 @@ function updatePlayer(dt) {
     camera.rotation.set(player.pitch * 0.85, player.yaw, 0, 'YXZ');
     localModel.group.visible = true;
     localModel.group.position.copy(player.pos);
-    localModel.group.rotation.y = player.activeCheats.has('spinbot') ? player.spinAngle : player.yaw;
+    animateCharacter(localModel, {
+      targetYaw: player.yaw,
+      pitch: player.pitch,
+      speed: speedHoriz,
+      dt,
+      time: animClock,
+      crouch: player.crouch,
+      grounded: player.grounded,
+      spinAngle: player.activeCheats.has('spinbot') ? player.spinAngle : null
+    });
     vmGroup.visible = false;
   } else {
     camera.position.set(player.pos.x + bobX + sx, eyeY + sy, player.pos.z);
-    camera.rotation.set(player.pitch + sy * 0.6, player.yaw + sx * 0.6, 0, 'YXZ');
+    camera.rotation.set(player.pitch + sy * 0.6, player.yaw + sx * 0.6, strafeTilt * 0.45, 'YXZ');
     localModel.group.visible = false;
     vmGroup.visible = !(isScoped && player.weapon === 'awp');
   }
 
-  // Viewmodel recoil, walk sway, reload choreography, draw & knife slash
+  // Viewmodel recoil, figure-8 walk sway, turn lag, reload choreography, draw & knife slash
   drawAnim = Math.min(1, drawAnim + dt * 3.8);
   if (slashAnim > 0) {
     slashAnim += dt * 4.4;
@@ -2129,15 +2911,21 @@ function updatePlayer(dt) {
     if (reloadSfxStage === 2 && reloadP >= 0.78) { reloadSfxStage = 3; sound.playBoltRack(); }
   }
 
-  vmGroup.position.x = 0.3 + bobX * 0.45;
+  vmGroup.position.x = 0.3 + bobX * 0.55;
   vmGroup.position.z = -0.44 + player.vmKick;
-  vmGroup.position.y = -0.24 + player.vmKick * 0.35 + bobY * 0.45;
+  vmGroup.position.y = -0.24 + player.vmKick * 0.35 + bobY * 0.55;
   vm.animate({
     reloadP,
     isReloading: player.reloading > 0,
     kick: player.vmKick,
     drawP: drawAnim,
-    slashP: slashAnim
+    slashP: slashAnim,
+    swayX,
+    swayY,
+    turnRoll,
+    strafeTilt: strafeTilt * 1.6,
+    landDip: landDip * 0.45,
+    breath: Math.sin(animClock * 1.9)
   });
 
   // Send state to multiplayer server
@@ -2240,12 +3028,12 @@ function drawEspAndCrosshair() {
     }
   }
 
-  // Dynamic CS Crosshair
+  // Dynamic CS Crosshair (uses user Settings preferences!)
   const cx = w / 2;
   const cy = h / 2;
-  const gap = 5 + (player.activeCheats.has('norecoil') ? 0 : player.bloom * 180);
-  const len = 7;
-  espCtx.strokeStyle = '#39ff14';
+  const gap = userPrefs.chGap + (player.activeCheats.has('norecoil') ? 0 : player.bloom * 180);
+  const len = userPrefs.chSize;
+  espCtx.strokeStyle = userPrefs.chColor;
   espCtx.lineWidth = 2;
   espCtx.beginPath();
   espCtx.moveTo(cx - gap - len, cy); espCtx.lineTo(cx - gap, cy);
@@ -2268,79 +3056,249 @@ function drawEspAndCrosshair() {
   }
 }
 
+// Pre-bake exact top-down minimap texture from MAP_BOXES (zero per-frame geometry cost!)
+const MINIMAP_RES = 512;
+const minimapCanvas = document.createElement('canvas');
+minimapCanvas.width = MINIMAP_RES;
+minimapCanvas.height = MINIMAP_RES;
+const mmCtx = minimapCanvas.getContext('2d');
+
+function bakeTopDownMinimap() {
+  const s = MINIMAP_RES / (MAP_HALF * 2);
+  const toX = (wx) => (wx + MAP_HALF) * s;
+  const toY = (wz) => (wz + MAP_HALF) * s;
+
+  // Walkable desert ground base
+  mmCtx.fillStyle = '#c8ae82';
+  mmCtx.fillRect(0, 0, MINIMAP_RES, MINIMAP_RES);
+
+  // Subtle tile grid so motion reads crisply
+  mmCtx.strokeStyle = 'rgba(70, 52, 28, 0.14)';
+  mmCtx.lineWidth = 1;
+  const step = 8 * s;
+  for (let i = 0; i <= MINIMAP_RES; i += step) {
+    mmCtx.beginPath(); mmCtx.moveTo(i, 0); mmCtx.lineTo(i, MINIMAP_RES); mmCtx.stroke();
+    mmCtx.beginPath(); mmCtx.moveTo(0, i); mmCtx.lineTo(MINIMAP_RES, i); mmCtx.stroke();
+  }
+
+  // Faint shaded footprint under enclosed B Tunnels / Suicide roof so lanes stay readable
+  for (const b of MAP_BOXES) {
+    if (b.type !== 'roof') continue;
+    mmCtx.fillStyle = 'rgba(55, 42, 28, 0.24)';
+    mmCtx.fillRect(toX(b.x - b.w / 2), toY(b.z - b.d / 2), b.w * s, b.d * s);
+  }
+
+  // Walkable raised platforms (A Site Plat, A Ramp, Short A, Upper Level decks!)
+  for (const b of MAP_BOXES) {
+    if (b.type !== 'plat' && b.type !== 'bridge') continue;
+    const x = toX(b.x - b.w / 2), y = toY(b.z - b.d / 2), w = b.w * s, h = b.d * s;
+    mmCtx.fillStyle = b.type === 'bridge' ? '#9e8f77' : '#e0cca3';
+    mmCtx.fillRect(x, y, w, h);
+    mmCtx.strokeStyle = b.type === 'bridge' ? '#ff7a1a' : '#6f5a3d';
+    mmCtx.lineWidth = b.type === 'bridge' ? 2 : 1.5;
+    mmCtx.strokeRect(x, y, w, h);
+  }
+
+  // Subtle orange crossing arrow on the Overpass Bridge
+  for (const b of MAP_BOXES) {
+    if (b.type !== 'bridge') continue;
+    const cx = toX(b.x), cy = toY(b.z);
+    mmCtx.strokeStyle = '#ff7a1a';
+    mmCtx.lineWidth = 2.5;
+    mmCtx.beginPath();
+    mmCtx.moveTo(cx - b.w * s * 0.3, cy);
+    mmCtx.lineTo(cx + b.w * s * 0.25, cy);
+    mmCtx.stroke();
+    mmCtx.fillStyle = '#ff7a1a';
+    mmCtx.beginPath();
+    mmCtx.moveTo(cx + b.w * s * 0.32, cy);
+    mmCtx.lineTo(cx + b.w * s * 0.16, cy - 5);
+    mmCtx.lineTo(cx + b.w * s * 0.16, cy + 5);
+    mmCtx.closePath();
+    mmCtx.fill();
+  }
+
+  // Bomb Site A & B painted zones
+  for (const key of ['A', 'B']) {
+    const site = BOMB_SITES[key];
+    const cx = toX(site.x), cy = toY(site.z), r = site.radius * s;
+    mmCtx.fillStyle = 'rgba(220, 48, 36, 0.26)';
+    mmCtx.beginPath(); mmCtx.arc(cx, cy, r, 0, Math.PI * 2); mmCtx.fill();
+    mmCtx.strokeStyle = 'rgba(255, 65, 50, 0.85)';
+    mmCtx.lineWidth = 2;
+    mmCtx.stroke();
+  }
+
+  // Solid walls, tunnel walls, bridge parapets, outer borders
+  for (const b of MAP_BOXES) {
+    if (b.type !== 'wall' && b.type !== 'tunnel' && b.type !== 'border' && b.type !== 'parapet') continue;
+    const x = toX(b.x - b.w / 2), y = toY(b.z - b.d / 2), w = b.w * s, h = b.d * s;
+    mmCtx.fillStyle = b.type === 'tunnel' ? '#3d342a' : (b.type === 'border' ? '#24211d' : (b.type === 'parapet' ? '#6e5c47' : '#4a4035'));
+    mmCtx.fillRect(x, y, w, h);
+    mmCtx.strokeStyle = '#1b1713';
+    mmCtx.lineWidth = b.type === 'parapet' ? 1 : 1.5;
+    mmCtx.strokeRect(x, y, w, h);
+  }
+
+  // Wooden crates (cover)
+  for (const b of MAP_BOXES) {
+    if (b.type !== 'crate') continue;
+    const x = toX(b.x - b.w / 2), y = toY(b.z - b.d / 2), w = b.w * s, h = b.d * s;
+    mmCtx.fillStyle = '#8b5e30';
+    mmCtx.fillRect(x, y, w, h);
+    mmCtx.strokeStyle = '#3b240e';
+    mmCtx.lineWidth = 1.5;
+    mmCtx.strokeRect(x, y, w, h);
+  }
+
+  // Iconic green steel doors
+  for (const b of MAP_BOXES) {
+    if (b.type !== 'door') continue;
+    const x = toX(b.x - b.w / 2), y = toY(b.z - b.d / 2), w = b.w * s, h = b.d * s;
+    mmCtx.fillStyle = '#3e8a7d';
+    mmCtx.fillRect(x, y, w, h);
+    mmCtx.strokeStyle = '#163631';
+    mmCtx.lineWidth = 1;
+    mmCtx.strokeRect(x, y, w, h);
+  }
+}
+bakeTopDownMinimap();
+
 function drawRadar() {
   const ctx = radarCtx;
   const size = radarCanvas.width;
   const half = size / 2;
   ctx.clearRect(0, 0, size, size);
 
-  // Subtle crosshairs
-  ctx.strokeStyle = 'rgba(110, 220, 120, 0.25)';
-  ctx.lineWidth = 1;
+  ctx.save();
+  // Clip to circular radar dish
   ctx.beginPath();
-  ctx.moveTo(half, 0); ctx.lineTo(half, size);
-  ctx.moveTo(0, half); ctx.lineTo(size, half);
-  ctx.stroke();
+  ctx.arc(half, half, half - 1, 0, Math.PI * 2);
+  ctx.clip();
 
-  const scale = half / MAP_HALF;
+  // Dark slate background outside arena walls
+  ctx.fillStyle = '#1b1f22';
+  ctx.fillRect(0, 0, size, size);
+
+  // Zoomed top-down map rotated so player's forward aim is ALWAYS UP!
+  const zoom = 2.6; // pixels per world unit
+  const pxPerMap = MINIMAP_RES / (MAP_HALF * 2);
+  const scaleDraw = zoom / pxPerMap;
+  const playerMapX = (player.pos.x + MAP_HALF) * pxPerMap;
+  const playerMapY = (player.pos.z + MAP_HALF) * pxPerMap;
+
+  ctx.save();
+  ctx.translate(half, half);
+  ctx.rotate(player.yaw); // yaw=0 faces -Z (North/up on map)
+  ctx.scale(scaleDraw, scaleDraw);
+  ctx.drawImage(minimapCanvas, -playerMapX, -playerMapY);
+
+  // Crisp A / B labels rotated upright inside world
+  ctx.font = 'bold 11px Arial';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  for (const key of ['A', 'B']) {
+    const s = BOMB_SITES[key];
+    const sx = (s.x + MAP_HALF) * pxPerMap - playerMapX;
+    const sy = (s.z + MAP_HALF) * pxPerMap - playerMapY;
+    ctx.save();
+    ctx.translate(sx, sy);
+    ctx.rotate(-player.yaw);
+    ctx.scale(1 / scaleDraw, 1 / scaleDraw);
+    ctx.fillStyle = '#ff3b2f';
+    ctx.strokeStyle = '#000';
+    ctx.lineWidth = 3;
+    ctx.strokeText(key, 0, 0);
+    ctx.fillText(key, 0, 0);
+    ctx.restore();
+  }
+  ctx.restore();
+
+  // Subtle player FOV vision cone pointing straight up
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+  ctx.beginPath();
+  ctx.moveTo(half, half);
+  ctx.arc(half, half, half * 0.62, -Math.PI / 2 - 0.56, -Math.PI / 2 + 0.56);
+  ctx.closePath();
+  ctx.fill();
+
   const hasRadarHack = player.activeCheats.has('radar');
   const cos = Math.cos(player.yaw);
   const sin = Math.sin(player.yaw);
+  const worldToRadar = (wx, wz) => {
+    const dx = wx - player.pos.x;
+    const dz = wz - player.pos.z;
+    return [
+      half + (dx * cos - dz * sin) * zoom,
+      half + (dx * sin + dz * cos) * zoom
+    ];
+  };
 
+  // Teammates (and enemies if Radar Hack is active!)
   for (const ent of entities.values()) {
     if (!ent.alive || ent.banned) continue;
     const isTeammate = ent.team === player.team;
     if (!isTeammate && !hasRadarHack) continue;
 
-    const dx = ent.pos.x - player.pos.x;
-    const dz = ent.pos.z - player.pos.z;
-    const rx = dx * cos - dz * sin;
-    const rz = dx * sin + dz * cos;
-    const px = Math.max(8, Math.min(size - 8, half + rx * scale * 1.4));
-    const py = Math.max(8, Math.min(size - 8, half + rz * scale * 1.4));
+    let [px, py] = worldToRadar(ent.pos.x, ent.pos.z);
+    // Clamp off-radar blips neatly to rim
+    const ox = px - half, oy = py - half;
+    const dist = Math.hypot(ox, oy);
+    const maxR = half - 8;
+    if (dist > maxR) {
+      px = half + (ox / dist) * maxR;
+      py = half + (oy / dist) * maxR;
+    }
 
-    ctx.fillStyle = isTeammate ? '#6ec4ff' : '#ff3c3c';
+    ctx.fillStyle = isTeammate ? '#4db8ff' : '#ff3333';
+    ctx.strokeStyle = '#000';
+    ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.arc(px, py, 3.8, 0, Math.PI * 2);
+    ctx.arc(px, py, 4.2, 0, Math.PI * 2);
     ctx.fill();
+    ctx.stroke();
+
+    // Gold ring if teammate carries C4
+    if (isTeammate && bomb.state === 'carried' && bomb.carrierId === ent.id) {
+      ctx.strokeStyle = '#ffdf33';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(px, py, 6.2, 0, Math.PI * 2);
+      ctx.stroke();
+    }
   }
 
-  // Draw Site A & B markers on radar
-  ctx.font = 'bold 10px Courier New';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  for (const key of ['A', 'B']) {
-    const s = BOMB_SITES[key];
-    const dx = s.x - player.pos.x;
-    const dz = s.z - player.pos.z;
-    const rx = dx * cos - dz * sin;
-    const rz = dx * sin + dz * cos;
-    const px = Math.max(10, Math.min(size - 10, half + rx * scale * 1.4));
-    const py = Math.max(10, Math.min(size - 10, half + rz * scale * 1.4));
-    ctx.fillStyle = 'rgba(255, 186, 38, 0.9)';
-    ctx.fillText(key, px, py);
-  }
-
-  // Draw dropped / planted C4 pulsing dot
+  // Dropped / planted C4 pulsing dot
   if (bomb.state === 'dropped' || bomb.state === 'planted') {
-    const dx = bomb.pos.x - player.pos.x;
-    const dz = bomb.pos.z - player.pos.z;
-    const rx = dx * cos - dz * sin;
-    const rz = dx * sin + dz * cos;
-    const px = Math.max(10, Math.min(size - 10, half + rx * scale * 1.4));
-    const py = Math.max(10, Math.min(size - 10, half + rz * scale * 1.4));
+    let [px, py] = worldToRadar(bomb.pos.x, bomb.pos.z);
+    const ox = px - half, oy = py - half;
+    const dist = Math.hypot(ox, oy);
+    const maxR = half - 9;
+    if (dist > maxR) {
+      px = half + (ox / dist) * maxR;
+      py = half + (oy / dist) * maxR;
+    }
     ctx.fillStyle = (Math.floor(performance.now() / 220) % 2 === 0) ? '#ff2222' : '#ffff00';
-    ctx.fillRect(px - 4, py - 4, 8, 8);
+    ctx.strokeStyle = '#000';
+    ctx.lineWidth = 1.5;
+    ctx.fillRect(px - 4.5, py - 4.5, 9, 9);
+    ctx.strokeRect(px - 4.5, py - 4.5, 9, 9);
   }
 
   // Player center arrow
   ctx.fillStyle = '#39ff14';
+  ctx.strokeStyle = '#000';
+  ctx.lineWidth = 1.4;
   ctx.beginPath();
-  ctx.moveTo(half, half - 6);
-  ctx.lineTo(half - 4, half + 4);
-  ctx.lineTo(half + 4, half + 4);
+  ctx.moveTo(half, half - 7);
+  ctx.lineTo(half - 5, half + 5);
+  ctx.lineTo(half, half + 2.5);
+  ctx.lineTo(half + 5, half + 5);
   ctx.closePath();
   ctx.fill();
+  ctx.stroke();
+
+  ctx.restore();
 }
 
 function formatTimer(sec) {
@@ -2402,6 +3360,7 @@ function loop(now) {
     return;
   }
 
+  animClock += dt;
   vfx.update(dt);
 
   if (!trialActive) {
@@ -2410,17 +3369,25 @@ function loop(now) {
     updateBots(dt);
   }
 
-  // Sync remote peer visuals
+  // Sync remote peer visuals with smooth walking & turning!
   for (const ent of entities.values()) {
     if (ent.isBot) continue;
     ent.model.group.visible = ent.alive && !ent.banned;
+    const prevPos = ent.lastVisPos || ent.pos.clone();
+    const moveSpd = ent.pos.distanceTo(prevPos) / Math.max(0.008, dt);
+    ent.lastVisPos = ent.pos.clone();
     ent.model.group.position.copy(ent.pos);
-    if (ent.spinbot) {
-      ent.spinAngle += dt * 15;
-      ent.model.group.rotation.y = ent.spinAngle;
-    } else {
-      ent.model.group.rotation.y = ent.yaw;
-    }
+    if (ent.spinbot) ent.spinAngle += dt * 15;
+    animateCharacter(ent.model, {
+      targetYaw: ent.yaw || 0,
+      pitch: ent.pitch || 0,
+      speed: Math.min(14, moveSpd),
+      dt,
+      time: animClock,
+      crouch: false,
+      grounded: ent.pos.y <= 0.1,
+      spinAngle: ent.spinbot ? ent.spinAngle : null
+    });
     ent.model.head.scale.setScalar(player.activeCheats.has('bighead') ? 2.2 : 1);
   }
 

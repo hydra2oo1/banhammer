@@ -72,6 +72,43 @@ function getLocalIPs() {
 // Room / Lobby state for multiplayer
 const rooms = new Map();
 
+const DEFAULT_SETTINGS = {
+  mapId: 'overpass',    // 'overpass' (uploaded 2-level map) | 'dust2'
+  teamSize: 4,          // 1..5 players per team (maxPlayers = teamSize * 2)
+  botBackfill: true,    // fill empty slots with AI bots
+  botCheaters: 3,       // 0..4 secret cheating bots
+  roundsToWin: 7,       // 0 = endless, or 3/5/7/10/13
+  roundTime: 90,        // seconds: 45..180
+  freezeTime: 4,        // seconds: 0..15
+  bombTimer: 40,        // seconds: 25..60
+  startingMoney: 3500,  // 800..16000
+  hacksEnabled: true,   // allow cheat browser
+  hackusationsEnabled: true // allow admin trials
+};
+
+function sanitizeSettings(raw = {}, prev = DEFAULT_SETTINGS) {
+  const num = (v, min, max, fallback) => {
+    const n = Number(v);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.max(min, Math.min(max, Math.round(n)));
+  };
+  const teamSize = num(raw.teamSize, 1, 5, prev.teamSize);
+  const mapId = raw.mapId === 'dust2' ? 'dust2' : (raw.mapId === 'overpass' ? 'overpass' : prev.mapId);
+  return {
+    mapId,
+    teamSize,
+    botBackfill: raw.botBackfill !== undefined ? !!raw.botBackfill : prev.botBackfill,
+    botCheaters: num(raw.botCheaters, 0, 4, prev.botCheaters),
+    roundsToWin: num(raw.roundsToWin, 0, 20, prev.roundsToWin),
+    roundTime: num(raw.roundTime, 30, 300, prev.roundTime),
+    freezeTime: num(raw.freezeTime, 0, 20, prev.freezeTime),
+    bombTimer: num(raw.bombTimer, 20, 90, prev.bombTimer),
+    startingMoney: num(raw.startingMoney, 0, 16000, prev.startingMoney),
+    hacksEnabled: raw.hacksEnabled !== undefined ? !!raw.hacksEnabled : prev.hacksEnabled,
+    hackusationsEnabled: raw.hackusationsEnabled !== undefined ? !!raw.hackusationsEnabled : prev.hackusationsEnabled
+  };
+}
+
 function getRoom(roomId) {
   const clean = (roomId || 'DE_DUST2_04').toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 16) || 'DE_DUST2_04';
   if (!rooms.has(clean)) {
@@ -80,6 +117,8 @@ function getRoom(roomId) {
       clients: new Map(), // clientId -> { id, name, team, socket, state, stats, cheats, banned }
       hostId: null,
       trial: null,
+      started: false,
+      settings: { ...DEFAULT_SETTINGS },
       createdAt: Date.now()
     });
   }
@@ -117,16 +156,36 @@ function handleMessage(client, msg) {
 
   switch (msg.type) {
     case 'join': {
+      const maxPlayers = room.settings.teamSize * 2;
+      if (room.clients.size > maxPlayers && client.id !== room.hostId) {
+        sendJson(client, {
+          type: 'error',
+          code: 'LOBBY_FULL',
+          text: `Lobby ${room.id} is full (${maxPlayers}/${maxPlayers} players).`
+        });
+        room.clients.delete(client.id);
+        client.closed = true;
+        setTimeout(() => client.socket?.end(), 120);
+        return;
+      }
+
       client.name = String(msg.name || 'Player').trim().slice(0, 20) || 'Player';
       client.team = msg.team === 'T' ? 'T' : 'CT';
       if (!room.hostId || !room.clients.has(room.hostId)) {
         room.hostId = client.id;
       }
+      if (client.id === room.hostId && msg.settings && typeof msg.settings === 'object') {
+        room.settings = sanitizeSettings(msg.settings, room.settings);
+      }
+
       sendJson(client, {
         type: 'welcome',
         id: client.id,
         roomId: room.id,
         isHost: client.id === room.hostId,
+        hostId: room.hostId,
+        started: room.started,
+        settings: room.settings,
         roster: getRoomRoster(room),
         trial: room.trial ? serializeTrial(room.trial) : null
       });
@@ -144,6 +203,60 @@ function handleMessage(client, msg) {
           state: client.state
         }
       }, client.id);
+      break;
+    }
+
+    case 'update_settings': {
+      if (client.id !== room.hostId) break;
+      room.settings = sanitizeSettings(msg.settings, room.settings);
+      broadcastRoom(room, {
+        type: 'lobby_settings',
+        settings: room.settings
+      });
+      break;
+    }
+
+    case 'switch_team': {
+      const nextTeam = msg.team === 'T' ? 'T' : 'CT';
+      client.team = nextTeam;
+      broadcastRoom(room, {
+        type: 'peer_team',
+        id: client.id,
+        team: nextTeam,
+        roster: getRoomRoster(room)
+      });
+      break;
+    }
+
+    case 'start_match': {
+      if (client.id !== room.hostId) break;
+      if (msg.settings && typeof msg.settings === 'object') {
+        room.settings = sanitizeSettings(msg.settings, room.settings);
+      }
+      room.started = true;
+      for (const c of room.clients.values()) {
+        c.banned = false;
+        c.cheatHistory.clear();
+        c.activeCheats = [];
+        c.stats = { kills: 0, deaths: 0, headshots: 0, susScore: 0, snaps: 0, prefires: 0, spinTicks: 0 };
+      }
+      broadcastRoom(room, {
+        type: 'match_start',
+        settings: room.settings,
+        roster: getRoomRoster(room)
+      });
+      break;
+    }
+
+    case 'return_to_lobby': {
+      if (client.id !== room.hostId) break;
+      room.started = false;
+      room.trial = null;
+      broadcastRoom(room, {
+        type: 'lobby_return',
+        settings: room.settings,
+        roster: getRoomRoster(room)
+      });
       break;
     }
 
@@ -222,6 +335,10 @@ function handleMessage(client, msg) {
     }
 
     case 'accuse': {
+      if (!room.settings.hackusationsEnabled) {
+        sendJson(client, { type: 'notice', text: 'Hackusations are disabled in this lobby.' });
+        break;
+      }
       if (room.trial) {
         sendJson(client, { type: 'notice', text: 'An Admin Trial is already in progress!' });
         break;
@@ -383,7 +500,20 @@ const server = http.createServer((req, res) => {
     res.end(JSON.stringify({
       port: PORT,
       lanIPs: getLocalIPs(),
-      rooms: Array.from(rooms.values()).map(r => ({ id: r.id, players: r.clients.size }))
+      rooms: Array.from(rooms.values()).map(r => {
+        const host = r.clients.get(r.hostId);
+        return {
+          id: r.id,
+          mapId: r.settings.mapId,
+          players: r.clients.size,
+          maxPlayers: r.settings.teamSize * 2,
+          teamSize: r.settings.teamSize,
+          started: r.started,
+          hostName: host ? host.name : 'Host',
+          hacksEnabled: r.settings.hacksEnabled,
+          roundsToWin: r.settings.roundsToWin
+        };
+      })
     }));
     return;
   }
@@ -517,7 +647,12 @@ server.on('upgrade', (req, socket) => {
       const next = room.clients.keys().next();
       room.hostId = next.done ? null : next.value;
     }
-    broadcastRoom(room, { type: 'peer_leave', id: clientId, newHostId: room.hostId });
+    broadcastRoom(room, {
+      type: 'peer_leave',
+      id: clientId,
+      newHostId: room.hostId,
+      roster: getRoomRoster(room)
+    });
     if (room.clients.size === 0) {
       rooms.delete(room.id);
     }

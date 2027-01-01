@@ -18,7 +18,7 @@ export class NetClient {
     if (list) list.forEach(fn => fn(data));
   }
 
-  connect(roomId, name, team) {
+  connect(roomId, name, team, settings = null) {
     return new Promise((resolve, reject) => {
       const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
       const url = `${proto}//${location.host}/ws?room=${encodeURIComponent(roomId)}`;
@@ -40,12 +40,18 @@ export class NetClient {
 
       this.ws.onopen = () => {
         this.connected = true;
-        this.send({ type: 'join', name, team });
+        this.send({ type: 'join', name, team, settings });
       };
 
       this.ws.onmessage = (ev) => {
         let msg;
         try { msg = JSON.parse(ev.data); } catch { return; }
+        if (msg.type === 'error' && !settled) {
+          settled = true;
+          clearTimeout(timer);
+          reject(new Error(msg.text || 'Could not join lobby'));
+          return;
+        }
         if (msg.type === 'welcome' && !settled) {
           this.id = msg.id;
           this.isHost = !!msg.isHost;
