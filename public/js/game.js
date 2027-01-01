@@ -347,6 +347,7 @@ let userPrefs = loadPrefs();
 let settingsOpen = false;
 let listeningBind = null;
 let crouchToggled = false;
+let jumpQueued = false;
 
 function savePrefs() {
   try { localStorage.setItem(PREFS_KEY, JSON.stringify(userPrefs)); } catch (_) {}
@@ -1644,6 +1645,11 @@ window.addEventListener('keydown', (e) => {
     crouchToggled = !crouchToggled;
   }
 
+  // Require fresh press for normal jump (SpacebarBhop.cfg uniquely unlocks holding Space!)
+  if (e.code === binds.jump && !e.repeat) {
+    jumpQueued = true;
+  }
+
   if (trialActive) {
     if (e.key === '1') castVote('BAN');
     if (e.key === '2') castVote('INNOCENT');
@@ -2736,10 +2742,21 @@ function updatePlayer(dt) {
   const baseSpeed = player.crouch ? 3.8 : (walking ? 4.5 : 7.8);
   const maxSpeed = baseSpeed * (hasSpeed ? 1.8 : 1.0);
 
+  const bhop = player.activeCheats.has('bhop');
+  const curHoriz = Math.hypot(player.vel.x, player.vel.z);
+
   if (move.lengthSq() > 0) {
     move.normalize().multiplyScalar(maxSpeed);
-    player.vel.x = THREE.MathUtils.lerp(player.vel.x, move.x, player.grounded ? 14 * dt : 4 * dt);
-    player.vel.z = THREE.MathUtils.lerp(player.vel.z, move.z, player.grounded ? 14 * dt : 4 * dt);
+    if (!player.grounded && bhop && curHoriz > maxSpeed) {
+      // Preserve CS bhop momentum in the air while letting player steer toward move dir
+      const targetDir = move.clone().normalize();
+      const preservedSpeed = Math.min(18.5, curHoriz);
+      player.vel.x = THREE.MathUtils.lerp(player.vel.x, targetDir.x * preservedSpeed, 3.2 * dt);
+      player.vel.z = THREE.MathUtils.lerp(player.vel.z, targetDir.z * preservedSpeed, 3.2 * dt);
+    } else {
+      player.vel.x = THREE.MathUtils.lerp(player.vel.x, move.x, player.grounded ? 14 * dt : 4 * dt);
+      player.vel.z = THREE.MathUtils.lerp(player.vel.z, move.z, player.grounded ? 14 * dt : 4 * dt);
+    }
     if (player.grounded) {
       player.stepTimer -= dt;
       if (player.stepTimer <= 0) {
@@ -2748,20 +2765,23 @@ function updatePlayer(dt) {
       }
     }
   } else {
-    player.vel.x = THREE.MathUtils.lerp(player.vel.x, 0, player.grounded ? 12 * dt : 1.5 * dt);
-    player.vel.z = THREE.MathUtils.lerp(player.vel.z, 0, player.grounded ? 12 * dt : 1.5 * dt);
+    player.vel.x = THREE.MathUtils.lerp(player.vel.x, 0, player.grounded ? 12 * dt : (bhop ? 0.6 * dt : 1.5 * dt));
+    player.vel.z = THREE.MathUtils.lerp(player.vel.z, 0, player.grounded ? 12 * dt : (bhop ? 0.6 * dt : 1.5 * dt));
   }
 
-  // Jump & Auto-Bhop
-  const bhop = player.activeCheats.has('bhop');
-  if (canMove && isBindDown('jump') && player.grounded) {
+  // Jump (fresh press required normally; hold Space to auto-bhop with SpacebarBhop.cfg!)
+  const wantsJump = bhop ? isBindDown('jump') : jumpQueued;
+  if (canMove && wantsJump && player.grounded) {
     player.vel.y = 7.4;
     player.grounded = false;
-    if (bhop) {
-      player.vel.x *= 1.12;
-      player.vel.z *= 1.12;
+    jumpQueued = false;
+    if (bhop && curHoriz > 1.0) {
+      const boost = Math.min(18.5, curHoriz * 1.18) / curHoriz;
+      player.vel.x *= boost;
+      player.vel.z *= boost;
     }
   }
+  if (!player.grounded) jumpQueued = false;
 
   // Gravity
   player.vel.y -= 21 * dt;
@@ -2865,7 +2885,8 @@ function updatePlayer(dt) {
   const sx = (Math.random() - 0.5) * 0.08 * shake;
   const sy = (Math.random() - 0.5) * 0.08 * shake;
 
-  const targetFov = (isScoped && player.weapon === 'awp') ? 26 : (hasSpeed ? 84 : 75);
+  const bhopBoostFov = (bhop && speedHoriz > 8.5) ? Math.min(10, (speedHoriz - 8.5) * 1.1) : 0;
+  const targetFov = (isScoped && player.weapon === 'awp') ? 26 : ((hasSpeed ? 84 : 75) + bhopBoostFov);
   camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, Math.min(1, dt * 14));
   camera.updateProjectionMatrix();
 
