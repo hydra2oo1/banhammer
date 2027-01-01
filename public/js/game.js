@@ -1598,6 +1598,26 @@ function fireWeapon() {
     for (const h of hitsByEnt.values()) {
       if (h.ent.isBot) {
         damageEntity(h.ent, h.dmg, player, w.id, h.hs);
+      } else if (h.ent.alive) {
+        // Predict remote human damage/death immediately so corpses vanish on the killing frame instead of lingering for ~RTT!
+        let estActual = h.dmg;
+        let estArmor = typeof h.ent.armor === 'number' ? h.ent.armor : 0;
+        if (estArmor > 0) {
+          const absorbRate = WEAPONS[w.id]?.armorAbsorb ?? 0.45;
+          const absorbed = Math.min(estArmor, Math.round(h.dmg * absorbRate));
+          estArmor -= absorbed;
+          estActual = h.dmg - absorbed;
+        }
+        h.ent.armor = estArmor;
+        h.ent.hp = Math.max(0, (typeof h.ent.hp === 'number' ? h.ent.hp : 100) - estActual);
+        h.ent.predHitUntil = performance.now() + 300;
+        if (h.ent.hp <= 0) {
+          h.ent.alive = false;
+          h.ent.predDeadUntil = performance.now() + 1200;
+          if (h.ent.model) h.ent.model.group.visible = false;
+          sound.playKill();
+          checkRoundConditions();
+        }
       }
     }
   }
@@ -1732,6 +1752,8 @@ function startNewRound(increment = false) {
   let ctSlot = player.team === 'CT' ? 1 : 0;
   let tSlot = player.team === 'T' ? 1 : 0;
   for (const ent of entities.values()) {
+    ent.predDeadUntil = 0;
+    ent.predHitUntil = 0;
     if (ent.isBot && !ent.banned) {
       const slot = ent.team === 'CT' ? ctSlot++ : tSlot++;
       ent.pos.copy(getRandomSpawn(ent.team, slot));
@@ -1776,7 +1798,7 @@ function startNewRound(increment = false) {
   }
 }
 
-function endRound(winnerTeam, reason) {
+function endRound(winnerTeam, reason, fromRemote = false) {
   if (roundPhase === 'ended') return;
   roundPhase = 'ended';
   roundTimer = 4.2;
@@ -1803,7 +1825,8 @@ function endRound(winnerTeam, reason) {
   }
   addChat('SYS', `[ROUND ${roundNum}] ${winnerTeam === 'CT' ? 'Counter-Terrorists' : 'Terrorists'} win — ${reason}`, 'SYS');
 
-  if (net.connected && net.isHost) {
+  // Any client that detects the round end broadcasts it so host & guest never desync (e.g. host kills guest in 1v1!)
+  if (net.connected && !fromRemote) {
     net.send({ type: 'round_event', event: 'end_round', data: { winnerTeam, reason, scoreCT, scoreT } });
   }
 
@@ -3092,14 +3115,36 @@ net.on('peer_leave', (msg) => {
 net.on('peer_state', (msg) => {
   const ent = entities.get(msg.id);
   if (!ent || !msg.state) return;
+  const now = performance.now();
+  const wasAlive = ent.alive;
   ent.pos.set(msg.state.x, msg.state.y, msg.state.z);
   ent.yaw = msg.state.yaw;
   ent.pitch = msg.state.pitch;
-  ent.hp = msg.state.hp;
-  ent.alive = msg.state.alive;
   ent.weapon = msg.state.weapon;
   if (typeof msg.ping === 'number') ent.ping = msg.ping;
   ent.spinbot = !!msg.spinbot;
+
+  // Guard predicted remote death/damage against stale in-flight peer_state packets
+  if (msg.state.alive === false) {
+    ent.predDeadUntil = 0;
+    ent.predHitUntil = 0;
+    ent.hp = 0;
+    ent.alive = false;
+    if (typeof msg.state.armor === 'number') ent.armor = msg.state.armor;
+  } else {
+    if (now >= (ent.predDeadUntil || 0)) {
+      ent.alive = msg.state.alive;
+      if (now >= (ent.predHitUntil || 0)) {
+        ent.hp = msg.state.hp;
+        if (typeof msg.state.armor === 'number') ent.armor = msg.state.armor;
+      } else if (typeof msg.state.hp === 'number' && msg.state.hp < ent.hp) {
+        ent.hp = msg.state.hp;
+        if (typeof msg.state.armor === 'number') ent.armor = msg.state.armor;
+      }
+    }
+  }
+  if (ent.model) ent.model.group.visible = ent.alive && !ent.banned;
+
   if (msg.stats) {
     ent.kills = msg.stats.kills;
     ent.deaths = msg.stats.deaths;
@@ -3108,6 +3153,10 @@ net.on('peer_state', (msg) => {
     ent.snaps = msg.stats.snaps;
     ent.prefires = msg.stats.prefires;
     ent.spinTicks = msg.stats.spinTicks;
+  }
+  // If a remote peer just died, check elimination immediately so the round ends on our screen too!
+  if (wasAlive && !ent.alive) {
+    checkRoundConditions();
   }
 });
 net.on('peer_shoot', (msg) => {
@@ -3187,19 +3236,16 @@ net.on('round_event', (msg) => {
   } else if (msg.event === 'defuse') {
     bomb.state = 'defused';
     c4Group.visible = false;
-    endRound('CT', `Bomb defused by ${d.defuserName || 'Counter-Terrorist'}!`);
+    endRound('CT', `Bomb defused by ${d.defuserName || 'Counter-Terrorist'}!`, true);
   } else if (msg.event === 'end_round') {
-    scoreCT = d.scoreCT ?? scoreCT;
-    scoreT = d.scoreT ?? scoreT;
-    roundPhase = 'ended';
-    roundTimer = 4.2;
-    $('bomb-banner').classList.add('hidden');
-    $('round-banner-title').textContent = d.winnerTeam === 'CT' ? 'COUNTER-TERRORISTS WIN' : 'TERRORISTS WIN';
-    $('round-banner-title').style.color = d.winnerTeam === 'CT' ? '#6ec4ff' : '#ffb347';
-    $('round-banner-sub').textContent = d.reason || '';
-    $('round-banner').classList.remove('hidden');
-    sound.playRoundEnd(d.winnerTeam === 'CT');
-    if (lobbySettings.roundsToWin > 0 && (scoreCT >= lobbySettings.roundsToWin || scoreT >= lobbySettings.roundsToWin)) {
+    if (roundPhase !== 'ended') {
+      endRound(d.winnerTeam, d.reason || '', true);
+    }
+    if (!net.isHost) {
+      if (typeof d.scoreCT === 'number') scoreCT = d.scoreCT;
+      if (typeof d.scoreT === 'number') scoreT = d.scoreT;
+    }
+    if (!matchOver && lobbySettings.roundsToWin > 0 && (scoreCT >= lobbySettings.roundsToWin || scoreT >= lobbySettings.roundsToWin)) {
       matchOver = true;
       setTimeout(() => showMatchOver(d.winnerTeam), 2400);
     }
@@ -3234,7 +3280,10 @@ function updateRoundAndBomb(dt) {
 
   if (roundPhase === 'ended') {
     roundTimer -= dt;
-    if (roundTimer <= 0) {
+    // Host starts the next round and broadcasts new_round; guests wait briefly for host (1.2s failsafe) so both reset together
+    if (!net.connected || net.isHost) {
+      if (roundTimer <= 0) startNewRound(true);
+    } else if (roundTimer <= -1.2) {
       startNewRound(true);
     }
     return;
@@ -4187,6 +4236,7 @@ function updatePlayer(dt) {
         yaw: player.yaw,
         pitch: player.pitch,
         hp: player.hp,
+        armor: player.armor,
         alive: player.alive,
         weapon: player.weapon
       },
