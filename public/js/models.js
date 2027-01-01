@@ -1773,6 +1773,9 @@ export function createViewmodels(THREE) {
 
   Object.values(weapons).forEach(w => { w.visible = false; root.add(w); });
   weapons.ak47.visible = true;
+  // Upright diagonal CS-style dagger combat grip seated right inside the right hand!
+  weapons.knife.position.set(0.0, -0.025, 0.085);
+  weapons.knife.rotation.set(0.98, 0.32, -0.48);
 
   root.add(rHand, rWrist, rArm, lHandGroup, muzzle);
 
@@ -1787,6 +1790,18 @@ export function createViewmodels(THREE) {
     setWeapon(id) {
       activeId = id;
       Object.entries(weapons).forEach(([k, m]) => (m.visible = k === id));
+      // Adjust right hand cleanly around dagger hilt vs rifle grip
+      if (id === 'knife') {
+        rHand.position.set(0.005, -0.062, 0.112);
+        rHand.rotation.set(-0.22, 0.12, -0.25);
+        rWrist.position.set(0.028, -0.095, 0.195);
+        rArm.position.set(0.055, -0.115, 0.34);
+      } else {
+        rHand.position.set(0.01, -0.085, 0.13);
+        rHand.rotation.set(0, 0, 0);
+        rWrist.position.set(0.03, -0.1, 0.21);
+        rArm.position.set(0.055, -0.115, 0.35);
+      }
       if (id === 'awp') {
         muzzle.position.set(0, 0.025, -0.94);
         baseLPos.x = -0.04; baseLPos.y = -0.06; baseLPos.z = -0.16;
@@ -1856,12 +1871,14 @@ export function createViewmodels(THREE) {
       let posOffsetY = drawDrop + landDip + breath * 0.008;
       let posOffsetX = swayX * 0.35;
 
-      // Knife swipe
+      // Knife diagonal combat slash
       if (activeId === 'knife' && slashP > 0) {
         const s = Math.sin(slashP * Math.PI);
-        rotY += s * 0.95;
-        rotZ -= s * 0.65;
-        posOffsetX -= s * 0.18;
+        rotX -= s * 0.42;
+        rotY += s * 1.15;
+        rotZ -= s * 0.78;
+        posOffsetX -= s * 0.2;
+        posOffsetY += s * 0.06;
       }
 
       // Break-action double-barrel shotgun reload choreography!
