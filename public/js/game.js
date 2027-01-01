@@ -122,6 +122,7 @@ let swayY = 0;
 let turnRoll = 0;
 let strafeTilt = 0;
 let landDip = 0;
+let stepSmoothY = 0;
 let wasGrounded = true;
 let prevYaw = 0;
 let prevPitch = 0;
@@ -931,7 +932,7 @@ function respawnLocal() {
   player.pitch = 0;
   prevYaw = player.yaw;
   prevPitch = 0;
-  swayX = 0; swayY = 0; turnRoll = 0; strafeTilt = 0; landDip = 0; crouchAmount = 0; crouchToggled = false;
+  swayX = 0; swayY = 0; turnRoll = 0; strafeTilt = 0; landDip = 0; stepSmoothY = 0; crouchAmount = 0; crouchToggled = false;
   player.hp = 100;
   player.alive = true;
   player.reloading = 0;
@@ -1728,6 +1729,7 @@ function startNewRound(increment = false) {
     if (ent.isBot && !ent.banned) {
       const slot = ent.team === 'CT' ? ctSlot++ : tSlot++;
       ent.pos.copy(getRandomSpawn(ent.team, slot));
+      ent.visualY = ent.pos.y;
       ent.yaw = ent.team === 'CT' ? Math.PI : 0;
       ent.model.group.position.copy(ent.pos);
       ent.model.group.rotation.y = ent.yaw;
@@ -3751,6 +3753,8 @@ function updateBots(dt) {
     bot.pos.z += moveVec.z * dt;
     resolveCircleCollisions(bot.pos, 0.45, 1.8);
     bot.pos.y = getFloorHeight(bot.pos.x, bot.pos.z, 0.45, bot.pos.y);
+    if (bot.visualY === undefined) bot.visualY = bot.pos.y;
+    bot.visualY += (bot.pos.y - bot.visualY) * Math.min(1, dt * 15);
 
     // Update 3D model with smooth turning, knee-jointed stride & lean!
     const isSpinning = bot.activeCheats.has('spinbot');
@@ -3759,7 +3763,7 @@ function updateBots(dt) {
       bot.spinTicks++;
       bot.susScore += dt * 14;
     }
-    bot.model.group.position.copy(bot.pos);
+    bot.model.group.position.set(bot.pos.x, bot.visualY, bot.pos.z);
     animateCharacter(bot.model, {
       targetYaw: bot.yaw,
       pitch: bot.pitch || 0,
@@ -3961,18 +3965,35 @@ function updatePlayer(dt) {
   }
   if (!player.grounded) jumpQueued = false;
 
-  // Gravity
+  // Gravity + buttery Source/CS2-style stair step smoothing (both going UP and DOWN!)
+  const prevY = player.pos.y;
+  const prevGrounded = player.grounded;
   player.vel.y -= 21 * dt;
   player.pos.addScaledVector(player.vel, dt);
   resolveCircleCollisions(player.pos, 0.45, player.crouch ? 1.25 : 1.85);
   const floor = getFloorHeight(player.pos.x, player.pos.z, 0.45, player.pos.y);
+  const stepDownDiff = prevY - floor;
+
   if (player.pos.y <= floor) {
+    // Smooth camera vertically when stepping up a stair tread (no instant +0.5m teleport!)
+    const dy = floor - prevY;
+    if (prevGrounded && dy > 0.04 && dy <= 0.65) {
+      stepSmoothY = Math.max(-0.65, Math.min(0.65, stepSmoothY - dy));
+    }
+    player.pos.y = floor;
+    player.vel.y = 0;
+    player.grounded = true;
+  } else if (prevGrounded && !wantsJump && player.vel.y <= 0 && stepDownDiff > 0.04 && stepDownDiff <= 0.62) {
+    // Sticky step-down: stay grounded across stair drops (prevents micro-falling & false landing thuds!)
+    stepSmoothY = Math.max(-0.65, Math.min(0.65, stepSmoothY + stepDownDiff));
     player.pos.y = floor;
     player.vel.y = 0;
     player.grounded = true;
   } else {
     player.grounded = false;
   }
+  stepSmoothY *= Math.exp(-15 * dt);
+  if (Math.abs(stepSmoothY) < 0.002) stepSmoothY = 0;
 
   // Track Spinbot
   if (player.activeCheats.has('spinbot')) {
@@ -4072,7 +4093,7 @@ function updatePlayer(dt) {
   camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, Math.min(1, dt * 14));
   camera.updateProjectionMatrix();
 
-  const eyeY = player.pos.y + THREE.MathUtils.lerp(1.62, 1.15, crouchAmount) + bobY + landDip * 0.55;
+  const eyeY = player.pos.y + stepSmoothY + THREE.MathUtils.lerp(1.62, 1.15, crouchAmount) + bobY + landDip * 0.55;
   const thirdP = player.activeCheats.has('thirdperson');
   if (thirdP) {
     const offset = new THREE.Vector3(0, 0.7, 3.6).applyEuler(new THREE.Euler(player.pitch * 0.6, player.yaw, 0, 'YXZ'));
