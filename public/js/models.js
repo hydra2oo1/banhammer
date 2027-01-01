@@ -1,5 +1,316 @@
 // High-detail CS tactical character models & animated multi-part 1st-person weapon viewmodels
 
+export const KNIFE_SKINS = [
+  { id: 'batwing',     name: 'BAT-WING DAGGER' },
+  { id: 'ornate',      name: 'DAMASCUS DAGGER' },
+  { id: 'carrot',      name: 'TACTICAL CARROT' },
+  { id: 'pencil',      name: 'NO. 2 PENCIL' },
+  { id: 'bone',        name: 'BONE FANG' },
+  { id: 'mini',        name: 'POCKET STUBBY' },
+  { id: 'spiral',      name: 'SPIRAL DAGGER' },
+  { id: 'icicle',      name: 'FROZEN ICICLE' },
+  { id: 'marshmallow', name: 'MARSHMALLOW STICK' },
+  { id: 'tactical',    name: 'STEALTH COMBAT' },
+  { id: 'cheese',      name: 'CHEESE SLICER' }
+];
+
+function buildKnifeSkinMesh(THREE, skinId, mats) {
+  const { gunMetal, darkSteel, chrome, rubber, brass } = mats;
+  const g = new THREE.Group();
+
+  if (skinId === 'ornate') {
+    // Wide Damascus silver double-edged blade, curved gold-filigree guard, pale-ivory handle w/ gold medallions
+    const dc = document.createElement('canvas');
+    dc.width = 128; dc.height = 128;
+    const dctx = dc.getContext('2d');
+    dctx.fillStyle = '#aeb6bf';
+    dctx.fillRect(0, 0, 128, 128);
+    dctx.strokeStyle = 'rgba(70,76,84,0.45)';
+    dctx.lineWidth = 2;
+    for (let i = 0; i < 14; i++) {
+      dctx.beginPath();
+      dctx.arc((i * 27) % 128, (i * 39) % 128, 8 + (i % 5) * 3, 0, Math.PI * 2);
+      dctx.stroke();
+    }
+    const damTex = new THREE.CanvasTexture(dc);
+    damTex.colorSpace = THREE.SRGBColorSpace;
+    const damMat = new THREE.MeshStandardMaterial({ map: damTex, roughness: 0.22, metalness: 0.94, envMapIntensity: 1.5 });
+    const goldMat = new THREE.MeshStandardMaterial({ color: 0xe3b84c, roughness: 0.28, metalness: 0.92, envMapIntensity: 1.45 });
+    const ivoryMat = new THREE.MeshStandardMaterial({ color: 0xb5b2a6, roughness: 0.48, metalness: 0.08 });
+
+    // Sculpted pale-ivory grip with gold bolsters & 3 round gold medallions
+    const hilt = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.028, 0.165), ivoryMat);
+    hilt.position.set(0, 0, 0.055);
+    const swell = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.038, 12), ivoryMat);
+    swell.position.set(0, 0, 0.13);
+    const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.02, 0.024, 12), goldMat);
+    collar.rotation.x = Math.PI / 2;
+    collar.position.set(0, 0, -0.028);
+    for (const [mz, mr] of [[0.012, 0.009], [0.068, 0.013], [0.128, 0.014]]) {
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(mr, mr, 0.04, 12), goldMat);
+      m.position.set(0, 0, mz);
+      g.add(m);
+    }
+    // Swept crescent gold-filigree crossguard
+    const guard = new THREE.Mesh(new THREE.TorusGeometry(0.092, 0.011, 8, 18, Math.PI * 0.9), goldMat);
+    guard.rotation.x = Math.PI / 2;
+    guard.rotation.z = -Math.PI * 0.95;
+    guard.scale.set(1.0, 0.8, 0.85);
+    guard.position.set(0, 0.005, -0.105);
+    // Wide spear-point Damascus blade w/ bright center fuller
+    const bShape = new THREE.Shape();
+    bShape.moveTo(-0.04, 0); bShape.lineTo(0.04, 0); bShape.lineTo(0.028, 0.17); bShape.lineTo(0, 0.285); bShape.lineTo(-0.028, 0.17); bShape.closePath();
+    const bGeo = new THREE.ExtrudeGeometry(bShape, { depth: 0.006, bevelEnabled: true, bevelThickness: 0.005, bevelSize: 0.003, bevelSegments: 2 });
+    const blade = new THREE.Mesh(bGeo, damMat);
+    blade.rotation.x = -Math.PI / 2;
+    blade.position.set(0, 0.002, -0.042);
+    const spine = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.018, 0.25), chrome);
+    spine.position.set(0, 0.005, -0.17);
+    g.add(hilt, swell, collar, guard, blade, spine);
+  } else if (skinId === 'carrot') {
+    // Tapered textured orange carrot with leafy green stems!
+    const cc = document.createElement('canvas');
+    cc.width = 64; cc.height = 128;
+    const cctx = cc.getContext('2d');
+    cctx.fillStyle = '#eb7c28';
+    cctx.fillRect(0, 0, 64, 128);
+    cctx.strokeStyle = 'rgba(145, 62, 12, 0.45)';
+    cctx.lineWidth = 2;
+    for (let y = 8; y < 128; y += 10) {
+      cctx.beginPath(); cctx.moveTo(4, y); cctx.lineTo(28 + (y % 18), y + 1); cctx.stroke();
+    }
+    const carTex = new THREE.CanvasTexture(cc);
+    carTex.colorSpace = THREE.SRGBColorSpace;
+    const carrotMat = new THREE.MeshStandardMaterial({ map: carTex, roughness: 0.72, metalness: 0.02 });
+    const stemMat = new THREE.MeshStandardMaterial({ color: 0x4b752c, roughness: 0.85, metalness: 0.02 });
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.036, 0.44, 14), carrotMat);
+    body.rotation.x = -Math.PI / 2;
+    body.position.set(0, 0.005, -0.09);
+    const butt = new THREE.Mesh(new THREE.SphereGeometry(0.034, 12, 10), carrotMat);
+    butt.scale.set(1, 1, 0.55);
+    butt.position.set(0, 0.005, 0.13);
+    g.add(body, butt);
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.002, 0.005, 0.11, 6), stemMat);
+      stem.position.set(Math.cos(a) * 0.012, 0.005 + Math.sin(a) * 0.012, 0.18);
+      stem.rotation.x = Math.PI / 2 + Math.sin(a) * 0.25;
+      stem.rotation.z = Math.cos(a) * 0.25;
+      g.add(stem);
+    }
+  } else if (skinId === 'pencil') {
+    // Classic Yellow Hexagonal #2 Pencil w/ sharpened tip, graphite lead, gold ferrule & pink eraser!
+    const yellowMat = new THREE.MeshStandardMaterial({ color: 0xf0be26, roughness: 0.48, metalness: 0.08 });
+    const woodMat = new THREE.MeshStandardMaterial({ color: 0xdab07b, roughness: 0.78 });
+    const leadMat = new THREE.MeshStandardMaterial({ color: 0x222428, roughness: 0.45, metalness: 0.35 });
+    const eraserMat = new THREE.MeshStandardMaterial({ color: 0xe37c7c, roughness: 0.88 });
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.017, 0.39, 6), yellowMat);
+    shaft.rotation.x = Math.PI / 2;
+    shaft.position.set(0, 0.005, -0.045);
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(0.017, 0.068, 12), woodMat);
+    cone.rotation.x = -Math.PI / 2;
+    cone.position.set(0, 0.005, -0.274);
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.0055, 0.022, 8), leadMat);
+    tip.rotation.x = -Math.PI / 2;
+    tip.position.set(0, 0.005, -0.308);
+    const ferrule = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.046, 12), brass);
+    ferrule.rotation.x = Math.PI / 2;
+    ferrule.position.set(0, 0.005, 0.165);
+    const eraser = new THREE.Mesh(new THREE.CylinderGeometry(0.0165, 0.0165, 0.032, 12), eraserMat);
+    eraser.rotation.x = Math.PI / 2;
+    eraser.position.set(0, 0.005, 0.198);
+    g.add(shaft, cone, tip, ferrule, eraser);
+  } else if (skinId === 'bone') {
+    // Curved weathered ivory fang blade, twine wrap, carved dark wood handle w/ hooked pommel!
+    const boneMat = new THREE.MeshStandardMaterial({ color: 0xd9d2be, roughness: 0.68, metalness: 0.04 });
+    const brownMat = new THREE.MeshStandardMaterial({ color: 0x5c3a24, roughness: 0.8 });
+    const twineMat = new THREE.MeshStandardMaterial({ color: 0x3b2a1d, roughness: 0.95 });
+    const handle = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.038, 0.185), brownMat);
+    handle.position.set(0, -0.006, 0.055);
+    handle.rotation.x = -0.14;
+    const hook = new THREE.Mesh(new THREE.TorusGeometry(0.032, 0.012, 8, 16, Math.PI * 1.45), brownMat);
+    hook.rotation.y = Math.PI / 2;
+    hook.rotation.z = 0.55;
+    hook.position.set(0, -0.025, 0.155);
+    for (let i = 0; i < 4; i++) {
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.024, 0.0045, 6, 12), twineMat);
+      ring.position.set(0, 0.002, -0.022 - i * 0.009);
+      g.add(ring);
+    }
+    const baseCone = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.029, 0.09, 12), brownMat);
+    baseCone.rotation.x = -Math.PI / 2 + 0.12;
+    baseCone.position.set(0, 0.008, -0.088);
+    const fang = new THREE.Mesh(new THREE.ConeGeometry(0.025, 0.24, 12), boneMat);
+    fang.rotation.x = -Math.PI / 2 + 0.22;
+    fang.position.set(0, 0.035, -0.235);
+    g.add(handle, hook, baseCone, fang);
+  } else if (skinId === 'mini') {
+    // Ultra-short chunky matte-black textured pocket grip + wide shiny drop-point stubby blade!
+    const polyMat = new THREE.MeshStandardMaterial({ color: 0x1e2126, roughness: 0.78, metalness: 0.18 });
+    const grip = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.092, 0.128), polyMat);
+    grip.position.set(0, -0.006, 0.032);
+    const loop = new THREE.Mesh(new THREE.TorusGeometry(0.018, 0.005, 6, 12), chrome);
+    loop.position.set(0, -0.028, 0.098);
+    for (const [by, bz] of [[0.026, -0.016], [0.026, 0.072], [-0.034, -0.012]]) {
+      const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.007, 0.036, 6), darkSteel);
+      bolt.rotation.z = Math.PI / 2;
+      bolt.position.set(0, by, bz);
+      g.add(bolt);
+    }
+    const bShape = new THREE.Shape();
+    bShape.moveTo(0, -0.032); bShape.lineTo(0.115, -0.032); bShape.lineTo(0.17, 0.012); bShape.lineTo(0.125, 0.048); bShape.lineTo(0, 0.044); bShape.closePath();
+    const bGeo = new THREE.ExtrudeGeometry(bShape, { depth: 0.008, bevelEnabled: true, bevelThickness: 0.004, bevelSize: 0.002, bevelSegments: 2 });
+    bGeo.translate(0, 0, -0.004);
+    const blade = new THREE.Mesh(bGeo, chrome);
+    blade.rotation.y = Math.PI / 2;
+    blade.position.set(0, 0.002, -0.025);
+    g.add(grip, loop, blade);
+  } else if (skinId === 'spiral') {
+    // Futuristic Black/Red twisted helical tri-blade dagger w/ flared steel pommel!
+    const blackGrip = new THREE.MeshStandardMaterial({ color: 0x1a1c20, roughness: 0.72, metalness: 0.2 });
+    const redMat = new THREE.MeshStandardMaterial({ color: 0xd92626, roughness: 0.35, metalness: 0.25 });
+    const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.026, 0.175, 10), blackGrip);
+    grip.rotation.x = Math.PI / 2;
+    grip.position.set(0, 0, 0.055);
+    const redRingMid = new THREE.Mesh(new THREE.CylinderGeometry(0.027, 0.027, 0.018, 10), redMat);
+    redRingMid.rotation.x = Math.PI / 2;
+    redRingMid.position.set(0, 0, 0.055);
+    const guardCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.026, 0.036, 8), blackGrip);
+    guardCollar.rotation.x = Math.PI / 2;
+    guardCollar.position.set(0, 0, -0.038);
+    const redLipF = new THREE.Mesh(new THREE.TorusGeometry(0.038, 0.004, 6, 12), redMat);
+    redLipF.position.set(0, 0, -0.052);
+    const redLipR = new THREE.Mesh(new THREE.TorusGeometry(0.031, 0.004, 6, 12), redMat);
+    redLipR.position.set(0, 0, 0.138);
+    const pommel = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.024, 0.042, 12), gunMetal);
+    pommel.rotation.x = Math.PI / 2;
+    pommel.position.set(0, 0, 0.165);
+    g.add(grip, redRingMid, guardCollar, redLipF, redLipR, pommel);
+    // Twisted helical 3-fin steel blade!
+    for (let fin = 0; fin < 3; fin++) {
+      const baseA = (fin / 3) * Math.PI * 2;
+      for (let s = 0; s < 10; s++) {
+        const t = s / 10;
+        const a = baseA + t * Math.PI * 1.65;
+        const r = 0.015 * (1 - t * 0.72);
+        const seg = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.018 * (1 - t * 0.6), 0.034), chrome);
+        seg.position.set(Math.cos(a) * r, Math.sin(a) * r, -0.072 - t * 0.25);
+        seg.rotation.z = a;
+        g.add(seg);
+      }
+    }
+    const coreTip = new THREE.Mesh(new THREE.ConeGeometry(0.012, 0.06, 6), chrome);
+    coreTip.rotation.x = -Math.PI / 2;
+    coreTip.position.set(0, 0, -0.34);
+    g.add(coreTip);
+  } else if (skinId === 'icicle') {
+    // Translucent jagged pale-cyan frozen icicle crystal spike!
+    const iceMat = new THREE.MeshPhysicalMaterial({
+      color: 0xaee6ff,
+      roughness: 0.12,
+      metalness: 0.05,
+      transmission: 0.55,
+      transparent: true,
+      opacity: 0.88,
+      emissive: 0x3b8fb8,
+      emissiveIntensity: 0.25,
+      clearcoat: 1.0
+    });
+    const segs = [
+      [0.025, 0.028, 0.12, 0.09],
+      [0.021, 0.025, 0.12, -0.03],
+      [0.016, 0.021, 0.11, -0.145],
+      [0.011, 0.016, 0.1, -0.25]
+    ];
+    for (const [rt, rb, h, z] of segs) {
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, 7), iceMat);
+      m.rotation.x = -Math.PI / 2;
+      m.position.set(0, 0.004, z);
+      g.add(m);
+    }
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.011, 0.11, 6), iceMat);
+    tip.rotation.x = -Math.PI / 2;
+    tip.position.set(0, 0.004, -0.355);
+    g.add(tip);
+  } else if (skinId === 'marshmallow') {
+    // Forked wooden twig skewering 2 toasted white marshmallows!
+    const barkMat = new THREE.MeshStandardMaterial({ color: 0x45352b, roughness: 0.94 });
+    const mallowMat = new THREE.MeshStandardMaterial({ color: 0xf4eee4, roughness: 0.82 });
+    const toastMat = new THREE.MeshStandardMaterial({ color: 0xb87a38, roughness: 0.85 });
+    const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.013, 0.36, 8), barkMat);
+    stick.rotation.x = Math.PI / 2;
+    stick.position.set(0, 0.002, -0.02);
+    const branch = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.009, 0.085, 6), barkMat);
+    branch.position.set(0.022, 0.022, -0.05);
+    branch.rotation.x = 0.85;
+    branch.rotation.z = -0.4;
+    const m1 = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.055, 14), mallowMat);
+    m1.rotation.x = Math.PI / 2;
+    m1.position.set(0, 0.002, -0.22);
+    const m1Toast = new THREE.Mesh(new THREE.CylinderGeometry(0.033, 0.033, 0.018, 14), toastMat);
+    m1Toast.rotation.x = Math.PI / 2;
+    m1Toast.position.set(0, 0.002, -0.195);
+    const m2 = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.055, 14), mallowMat);
+    m2.rotation.x = Math.PI / 2;
+    m2.position.set(0, 0.002, -0.28);
+    g.add(stick, branch, m1, m1Toast, m2);
+  } else if (skinId === 'tactical') {
+    // Stealth All-Black Serrated Combat Knife w/ cutaway slot, finger choil & silver hex screws!
+    const matteBlk = new THREE.MeshStandardMaterial({ color: 0x181b20, roughness: 0.62, metalness: 0.32 });
+    const edgeSteel = new THREE.MeshStandardMaterial({ color: 0xc2cbd4, roughness: 0.25, metalness: 0.92 });
+    const grip = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.056, 0.165), matteBlk);
+    grip.position.set(0, 0, 0.05);
+    for (const sz of [0.005, 0.105]) {
+      const scr = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.032, 8), chrome);
+      scr.rotation.z = Math.PI / 2;
+      scr.position.set(0, 0.002, sz);
+      g.add(scr);
+    }
+    const pommel = new THREE.Mesh(new THREE.ConeGeometry(0.024, 0.036, 4), darkSteel);
+    pommel.rotation.x = Math.PI / 2;
+    pommel.position.set(0, 0, 0.145);
+    const bShape = new THREE.Shape();
+    bShape.moveTo(0, -0.024); bShape.lineTo(0.075, -0.032); bShape.lineTo(0.11, -0.01); bShape.lineTo(0.155, -0.028); bShape.lineTo(0.245, 0.005); bShape.lineTo(0.195, 0.045); bShape.lineTo(0, 0.032); bShape.closePath();
+    const slot = new THREE.Path();
+    slot.moveTo(0.03, -0.006); slot.lineTo(0.11, -0.006); slot.lineTo(0.11, 0.006); slot.lineTo(0.03, 0.006); slot.closePath();
+    bShape.holes.push(slot);
+    const bGeo = new THREE.ExtrudeGeometry(bShape, { depth: 0.008, bevelEnabled: true, bevelThickness: 0.003, bevelSize: 0.002, bevelSegments: 1 });
+    bGeo.translate(0, 0, -0.004);
+    const blade = new THREE.Mesh(bGeo, matteBlk);
+    blade.rotation.y = Math.PI / 2;
+    blade.position.set(0, 0.002, -0.03);
+    const edgeStrip = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.008, 0.13), edgeSteel);
+    edgeStrip.position.set(0, 0.038, -0.17);
+    edgeStrip.rotation.x = 0.08;
+    const eyeRing = new THREE.Mesh(new THREE.TorusGeometry(0.012, 0.004, 6, 12), darkSteel);
+    eyeRing.rotation.y = Math.PI / 2;
+    eyeRing.position.set(0, -0.036, -0.042);
+    g.add(grip, pommel, blade, edgeStrip, eyeRing);
+  } else if (skinId === 'cheese') {
+    // Classic Grey-Handled Brushed-Steel Cheese Slicer w/ horizontal slicing slot!
+    const handleMat = new THREE.MeshStandardMaterial({ color: 0x3b4048, roughness: 0.68, metalness: 0.12 });
+    const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.022, 0.19, 10), handleMat);
+    handle.rotation.x = Math.PI / 2;
+    handle.position.set(0, 0, 0.06);
+    const holeRing = new THREE.Mesh(new THREE.TorusGeometry(0.01, 0.004, 6, 12), handleMat);
+    holeRing.position.set(0, 0, 0.16);
+    const neck = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.008, 0.06), chrome);
+    neck.position.set(0, 0.002, -0.058);
+    // Flat steel cheese scoop paddle with wide horizontal slot cutout
+    const pShape = new THREE.Shape();
+    pShape.moveTo(-0.022, 0); pShape.lineTo(0.022, 0); pShape.lineTo(0.072, 0.048); pShape.lineTo(0.074, 0.16); pShape.quadraticCurveTo(0, 0.21, -0.074, 0.16); pShape.lineTo(-0.072, 0.048); pShape.closePath();
+    const sHole = new THREE.Path();
+    sHole.moveTo(-0.05, 0.06); sHole.lineTo(0.05, 0.06); sHole.lineTo(0.05, 0.075); sHole.lineTo(-0.05, 0.075); sHole.closePath();
+    pShape.holes.push(sHole);
+    const pGeo = new THREE.ExtrudeGeometry(pShape, { depth: 0.006, bevelEnabled: true, bevelThickness: 0.002, bevelSize: 0.002, bevelSegments: 1 });
+    const paddle = new THREE.Mesh(pGeo, chrome);
+    paddle.rotation.x = -Math.PI / 2;
+    paddle.position.set(0, 0.004, -0.08);
+    g.add(handle, holeRing, neck, paddle);
+  }
+  return g;
+}
+
 export function buildWeaponProp(THREE, weaponId) {
   const g = new THREE.Group();
   const gunMetal = new THREE.MeshStandardMaterial({ color: 0x262b31, roughness: 0.38, metalness: 0.82, envMapIntensity: 1.25 });
@@ -1764,7 +2075,27 @@ export function createViewmodels(THREE) {
     lewis: buildWeaponProp(THREE, 'lewis'),
     lh1: buildWeaponProp(THREE, 'lh1'),
     shotgun: buildWeaponProp(THREE, 'shotgun'),
-    knife: buildWeaponProp(THREE, 'knife'),
+    knife: (() => {
+      const wrap = new THREE.Group();
+      const skins = {};
+      const sharedMats = {
+        gunMetal: new THREE.MeshStandardMaterial({ color: 0x262b31, roughness: 0.38, metalness: 0.82, envMapIntensity: 1.25 }),
+        darkSteel: new THREE.MeshStandardMaterial({ color: 0x15181c, roughness: 0.42, metalness: 0.86, envMapIntensity: 1.2 }),
+        chrome: new THREE.MeshStandardMaterial({ color: 0xd8dfe6, roughness: 0.22, metalness: 0.94, envMapIntensity: 1.45 }),
+        rubber: new THREE.MeshStandardMaterial({ color: 0x111214, roughness: 0.95, metalness: 0.0 }),
+        brass: new THREE.MeshStandardMaterial({ color: 0xc29a48, roughness: 0.32, metalness: 0.9 })
+      };
+      skins.batwing = buildWeaponProp(THREE, 'knife');
+      for (const s of KNIFE_SKINS) {
+        if (s.id === 'batwing') continue;
+        skins[s.id] = buildKnifeSkinMesh(THREE, s.id, sharedMats);
+      }
+      Object.values(skins).forEach(m => { m.visible = false; wrap.add(m); });
+      skins.batwing.visible = true;
+      wrap.userData.parts = { mag: null, bolt: null, slide: null, breakHinge: null, shells: null, lever: null };
+      wrap.userData.skins = skins;
+      return wrap;
+    })(),
     he: buildWeaponProp(THREE, 'he'),
     flash: buildWeaponProp(THREE, 'flash'),
     smoke: buildWeaponProp(THREE, 'smoke'),
@@ -1842,6 +2173,12 @@ export function createViewmodels(THREE) {
     },
     setTeam(team) {
       sleeveMat.color.setHex(team === 'CT' ? 0x2b4e7d : 0x8f622c);
+    },
+    setKnifeSkin(skinId) {
+      const skins = weapons.knife?.userData?.skins;
+      if (!skins) return;
+      const chosen = skins[skinId] ? skinId : 'batwing';
+      Object.entries(skins).forEach(([k, m]) => { m.visible = k === chosen; });
     },
     // Procedural reload, recoil blowback, draw, knife slash, walk & turn sway animation!
     animate({

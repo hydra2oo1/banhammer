@@ -7,7 +7,7 @@ import {
   MAP_HALF, MAP_BOXES, COLLIDERS, CT_SPAWNS, T_SPAWNS, WAYPOINTS, BOMB_SITES,
   buildMapMeshes, raycastMap, resolveCircleCollisions, getFloorHeight, getCallout, setActiveMap
 } from './map.js';
-import { createCharacterMesh, createViewmodels, animateCharacter, buildWeaponProp } from './models.js';
+import { createCharacterMesh, createViewmodels, animateCharacter, buildWeaponProp, KNIFE_SKINS } from './models.js';
 import { createSkyDome, VfxManager } from './vfx.js';
 import { NetClient } from './net.js';
 
@@ -205,6 +205,7 @@ const player = {
   grounded: true,
   crouch: false,
   weapon: 'v9s',
+  knifeSkin: 'batwing',
   ammo: { ak47: 30, fcar: 25, lewis: 47, lh1: 15, m11: 32, p90: 50, shotgun: 2, awp: 10, deagle: 7, v9s: 16, knife: 99, he: 0, flash: 0, smoke: 0, pyro: 0 },
   reserve: { ak47: 90, fcar: 75, lewis: 141, lh1: 60, m11: 128, p90: 100, shotgun: 24, awp: 30, deagle: 35, v9s: 64, knife: 0, he: 0, flash: 0, smoke: 0, pyro: 0 },
   reloading: 0,
@@ -2866,6 +2867,10 @@ function launchMatch(settings = lobbySettings, roster = []) {
   buyHistory = [];
   player.ownedWeapons = new Set(['v9s', 'knife']);
   player.weapon = 'v9s';
+  const rolledKnife = KNIFE_SKINS[Math.floor(Math.random() * KNIFE_SKINS.length)];
+  player.knifeSkin = rolledKnife.id;
+  vm.setKnifeSkin(rolledKnife.id);
+  addChat('SYS', `[KNIFE] This match's knife skin: ${rolledKnife.name}! ([3] to equip, [F] to inspect)`, 'SYS');
   player.downloadedCheats.clear();
   player.activeCheats.clear();
   player.cheatHistory.clear();
@@ -4551,7 +4556,8 @@ function updateHUD() {
   $('hud-money').textContent = `$${player.money}`;
   $('radar-label').textContent = getCallout(player.pos);
   const w = WEAPONS[player.weapon];
-  $('hud-wpn-name').textContent = w.name;
+  const knifeEntry = player.weapon === 'knife' ? KNIFE_SKINS.find(s => s.id === player.knifeSkin) : null;
+  $('hud-wpn-name').textContent = knifeEntry ? knifeEntry.name : w.name;
   $('hud-ammo').textContent = w.id === 'knife' ? '∞' : (player.activeCheats.has('infammo') ? '∞ / ∞' : ((w.id === 'he' || w.id === 'flash' || w.id === 'smoke' || w.id === 'pyro') ? `${player.ammo[w.id] || 0}/1` : (player.reloading > 0 ? 'RLD' : `${player.ammo[w.id]}/${player.reserve[w.id]}`)));
   document.querySelectorAll('.wpn-slot').forEach(el => {
     const slotKey = el.dataset.w;
