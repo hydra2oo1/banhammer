@@ -16,7 +16,7 @@ const WEAPONS = {
   ak47:   { id: 'ak47',   name: 'AK-47',  dmg: 34, hsMult: 4.0, rpm: 600, mag: 30, reserve: 90, reload: 1.5, spread: 0.022, recoil: 0.026, range: 95, armorAbsorb: 0.20, auto: true,  color: 0x6b4423 },
   fcar:   { id: 'fcar',   name: 'FCAR',   dmg: 38, hsMult: 3.2, rpm: 560, mag: 25, reserve: 75, reload: 1.65,spread: 0.012, recoil: 0.017, bloomMult: 0.42, range: 100, armorAbsorb: 0.27, auto: true, color: 0x1b1e23 },
   lewis:  { id: 'lewis',  name: 'LEWIS',  dmg: 24, hsMult: 3.0, rpm: 520, mag: 47, reserve: 141,reload: 2.65,spread: 0.028, recoil: 0.024, bloomMult: 0.45, range: 82,  armorAbsorb: 0.40, moveMult: 0.88, auto: true, color: 0x1b1e23 },
-  lh1:    { id: 'lh1',    name: 'LH1',    dmg: 50, hsMult: 3.0, rpm: 200, mag: 15, reserve: 60, reload: 1.85,spread: 0.008, adsSpread: 0.002, recoil: 0.036, range: 112, armorAbsorb: 0.30, auto: false, color: 0x1c1f24 },
+  lh1:    { id: 'lh1',    name: 'LH1',    dmg: 50, hsMult: 3.0, rpm: 200, mag: 15, reserve: 60, reload: 1.85,spread: 0.058, adsSpread: 0.002, recoil: 0.036, range: 112, armorAbsorb: 0.30, auto: false, color: 0x1c1f24 },
   m11:    { id: 'm11',    name: 'M11',    dmg: 25, hsMult: 4.0, rpm: 1080,mag: 32, reserve: 128,reload: 1.55,spread: 0.042, recoil: 0.017, range: 42, falloffStart: 8, falloffEnd: 36, minFalloff: 0.30, armorAbsorb: 0.50, auto: true,  color: 0x1b1e23 },
   p90:    { id: 'p90',    name: 'P90',    dmg: 26, hsMult: 4.0, rpm: 860, mag: 50, reserve: 100,reload: 1.9, spread: 0.021, airSpread: 0.01, recoil: 0.015, bloomMult: 0.32, range: 62, falloffStart: 18, falloffEnd: 54, minFalloff: 0.55, armorAbsorb: 0.30, auto: true,  color: 0x1a1d22 },
   shotgun:{ id: 'shotgun',name: 'DB SHOTGUN', dmg: 18, pellets: 8, hsMult: 1.8, rpm: 280, mag: 2, reserve: 24, reload: 1.75, spread: 0.085, recoil: 0.09, range: 28, falloffStart: 6, falloffEnd: 24, minFalloff: 0.22, armorAbsorb: 0.48, auto: false, color: 0x1f2329 },
@@ -1466,7 +1466,7 @@ function fireWeapon() {
       });
     }
     if (!hasInfAmmo) {
-      switchWeapon(PRIMARY_WEAPONS.find(id => player.ownedWeapons.has(id)) || 'deagle');
+      switchWeapon(PRIMARY_WEAPONS.find(id => player.ownedWeapons.has(id)) || (player.ownedWeapons.has('deagle') ? 'deagle' : 'v9s'));
     } else {
       player.fireCd = 0.45;
     }
