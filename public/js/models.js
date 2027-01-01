@@ -682,6 +682,135 @@ export function buildWeaponProp(THREE, weaponId) {
 
     // Tilt slightly for a fierce, heroic first-person dagger showcase pose!
     g.add(handle, pommelCollar, pommelKnob, guard, ricasso, blade, bevelEdge, fuller);
+  } else if (weaponId === 'p90') {
+    // Sleek Matte-Black FN P90 Bullpup SMG ("THE FINALS ▲" edition, matches uploaded reference!)
+    const bodyPoly = new THREE.MeshStandardMaterial({ color: 0x1a1d22, roughness: 0.68, metalness: 0.2, envMapIntensity: 0.85 });
+    const upperMat = new THREE.MeshStandardMaterial({ color: 0x22262d, roughness: 0.52, metalness: 0.48, envMapIntensity: 1.1 });
+    const magShell = new THREE.MeshStandardMaterial({ color: 0x272c34, roughness: 0.32, metalness: 0.42, envMapIntensity: 1.25 });
+
+    // Procedural "THE FINALS ▲" yellow side stencil
+    const pc = document.createElement('canvas');
+    pc.width = 256; pc.height = 64;
+    const pctx = pc.getContext('2d');
+    pctx.fillStyle = '#1a1d22';
+    pctx.fillRect(0, 0, 256, 64);
+    pctx.fillStyle = '#f5d01b';
+    pctx.font = 'bold 28px Arial, sans-serif';
+    pctx.textAlign = 'center';
+    pctx.textBaseline = 'middle';
+    pctx.fillText('THE FINALS ▲', 128, 34);
+    const pDecalTex = new THREE.CanvasTexture(pc);
+    pDecalTex.colorSpace = THREE.SRGBColorSpace;
+    const pDecalMat = new THREE.MeshStandardMaterial({ map: pDecalTex, roughness: 0.62, metalness: 0.2 });
+
+    // Iconic dual-thumbhole bullpup lower chassis (+X maps to -Z forward!)
+    const chassisShape = new THREE.Shape();
+    chassisShape.moveTo(-0.34, -0.095);  // rear butt bottom
+    chassisShape.lineTo(-0.34, 0.042);   // rear butt top
+    chassisShape.lineTo(0.24, 0.042);    // top deck under mag
+    chassisShape.lineTo(0.24, -0.095);   // front nose bottom
+    chassisShape.lineTo(0.205, -0.095);  // front handstop notch
+    chassisShape.lineTo(0.195, -0.045);
+    chassisShape.lineTo(0.15, -0.045);
+    chassisShape.quadraticCurveTo(0.14, -0.105, 0.075, -0.105); // front grip bottom
+    chassisShape.lineTo(0.055, -0.105);
+    chassisShape.quadraticCurveTo(0.03, -0.075, 0.0, -0.075);   // curved bridge between holes
+    chassisShape.quadraticCurveTo(-0.07, -0.115, -0.165, -0.095); // rear stock bottom curve
+    chassisShape.lineTo(-0.34, -0.095);
+
+    const holeFront = new THREE.Path();
+    holeFront.absellipse(0.092, -0.035, 0.034, 0.034, 0, Math.PI * 2, true, 0);
+    chassisShape.holes.push(holeFront);
+
+    const holeRear = new THREE.Path();
+    holeRear.absellipse(-0.068, -0.032, 0.052, 0.033, 0, Math.PI * 2, true, 0);
+    chassisShape.holes.push(holeRear);
+
+    const chassisGeo = new THREE.ExtrudeGeometry(chassisShape, {
+      depth: 0.052,
+      bevelEnabled: true,
+      bevelThickness: 0.005,
+      bevelSize: 0.0035,
+      bevelSegments: 2
+    });
+    chassisGeo.translate(0, 0, -0.026);
+    const chassis = new THREE.Mesh(chassisGeo, bodyPoly);
+    chassis.rotation.y = Math.PI / 2;
+
+    // Yellow "THE FINALS ▲" stencil decals on both flanks under the top magazine channel
+    const decalL = new THREE.Mesh(new THREE.PlaneGeometry(0.145, 0.032), pDecalMat);
+    decalL.rotation.y = -Math.PI / 2;
+    decalL.position.set(-0.032, 0.016, 0.032);
+    const decalR = new THREE.Mesh(new THREE.PlaneGeometry(0.145, 0.032), pDecalMat);
+    decalR.rotation.y = Math.PI / 2;
+    decalR.position.set(0.032, 0.016, 0.032);
+
+    // Ribbed rear rubber buttplate
+    const buttPad = new THREE.Mesh(new THREE.BoxGeometry(0.058, 0.136, 0.018), rubber);
+    buttPad.position.set(0, -0.027, 0.345);
+
+    // Trigger inside front hole
+    const trigger = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.032, 0.012), darkSteel);
+    trigger.position.set(0, -0.026, -0.072);
+    trigger.rotation.x = 0.25;
+
+    // Animated horizontal TOP-MOUNTED 50-round magazine (pops UP & slides out during reload!)
+    const mag = new THREE.Group();
+    const magBody = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.026, 0.295), magShell);
+    const magRibs = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.008, 0.26), darkSteel);
+    magRibs.position.y = 0.012;
+    const magCapRear = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.028, 0.035), rubber);
+    magCapRear.position.z = 0.132;
+    mag.add(magBody, magRibs, magCapRear);
+    mag.position.set(0, 0.052, -0.035);
+    parts.mag = mag;
+    parts.baseMagY = 0.052;
+    parts.topMag = true;
+
+    // Elevated signature P90 front sight bridge / carry handle + side accessory rail
+    const bridgeRear = new THREE.Mesh(new THREE.BoxGeometry(0.046, 0.068, 0.052), upperMat);
+    bridgeRear.position.set(0, 0.078, -0.088);
+    bridgeRear.rotation.x = 0.22;
+    const bridgeFront = new THREE.Mesh(new THREE.BoxGeometry(0.046, 0.076, 0.046), upperMat);
+    bridgeFront.position.set(0, 0.082, -0.225);
+    const bridgeTop = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.026, 0.165), upperMat);
+    bridgeTop.position.set(0, 0.114, -0.155);
+    const hoodTop = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.018, 0.095), darkSteel);
+    hoodTop.position.set(0, 0.132, -0.162);
+    const sideRailL = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.018, 0.125), darkSteel);
+    sideRailL.position.set(-0.028, 0.088, -0.162);
+    const sideRailR = sideRailL.clone();
+    sideRailR.position.x = 0.028;
+    const opticLens = new THREE.Mesh(new THREE.CircleGeometry(0.014, 12), lens);
+    opticLens.position.set(0, 0.114, -0.074);
+    const opticDot = new THREE.Mesh(new THREE.SphereGeometry(0.0028, 6, 6), new THREE.MeshBasicMaterial({ color: 0x39ff14 }));
+    opticDot.position.set(0, 0.114, -0.076);
+
+    // Animated side charging knob near front bridge
+    const bolt = new THREE.Group();
+    const chL = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.014, 0.024), gunMetal);
+    chL.position.set(-0.033, 0.036, -0.195);
+    const chR = chL.clone();
+    chR.position.x = 0.033;
+    bolt.add(chL, chR);
+    parts.bolt = bolt;
+    parts.baseBoltZ = 0;
+
+    // Short protruding slotted muzzle brake
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.015, 0.068, 12), darkSteel);
+    barrel.rotation.x = Math.PI / 2;
+    barrel.position.set(0, 0.022, -0.268);
+    const muzzlePort = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.014, 0.016), gunMetal);
+    muzzlePort.position.set(0, 0.022, -0.285);
+    const bore = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.014, 8), rubber);
+    bore.rotation.x = Math.PI / 2;
+    bore.position.set(0, 0.022, -0.302);
+
+    g.add(
+      chassis, decalL, decalR, buttPad, trigger, mag,
+      bridgeRear, bridgeFront, bridgeTop, hoodTop, sideRailL, sideRailR, opticLens, opticDot,
+      bolt, barrel, muzzlePort, bore
+    );
   } else if (weaponId === 'he') {
     // Sleek matte-black & brushed-silver Frag Grenade with yellow explosion medallion (matches uploaded reference!)
     const bodyMat = new THREE.MeshStandardMaterial({ color: 0x26292e, roughness: 0.72, metalness: 0.22 });
@@ -1139,6 +1268,7 @@ export function createViewmodels(THREE) {
     awp: buildWeaponProp(THREE, 'awp'),
     deagle: buildWeaponProp(THREE, 'deagle'),
     m11: buildWeaponProp(THREE, 'm11'),
+    p90: buildWeaponProp(THREE, 'p90'),
     shotgun: buildWeaponProp(THREE, 'shotgun'),
     knife: buildWeaponProp(THREE, 'knife'),
     he: buildWeaponProp(THREE, 'he'),
@@ -1172,6 +1302,9 @@ export function createViewmodels(THREE) {
       } else if (id === 'm11') {
         muzzle.position.set(0, 0.02, -0.49);
         baseLPos.x = -0.028; baseLPos.y = -0.068; baseLPos.z = -0.14;
+      } else if (id === 'p90') {
+        muzzle.position.set(0, 0.022, -0.33);
+        baseLPos.x = -0.032; baseLPos.y = -0.055; baseLPos.z = -0.12;
       } else if (id === 'shotgun') {
         muzzle.position.set(0, 0.032, -0.48);
         baseLPos.x = -0.032; baseLPos.y = -0.042; baseLPos.z = -0.18;
@@ -1280,24 +1413,36 @@ export function createViewmodels(THREE) {
           posOffsetY = -t * 0.04;
           lHandGroup.position.set(baseLPos.x, baseLPos.y - t * 0.09, baseLPos.z + t * 0.05);
         } else if (reloadP < 0.46) {
-          // 2. Pull mag out downward
+          // 2. Pull mag out (upward for P90 top-mag, downward for standard guns)
           const t = (reloadP - 0.2) / 0.26;
           rotZ = 0.42;
           rotX = 0.14 + Math.sin(t * Math.PI) * 0.06;
           posOffsetY = -0.04;
-          parts.mag.position.y = parts.baseMagY - t * 0.28;
-          parts.mag.rotation.z = -t * 0.22;
+          if (parts.topMag) {
+            parts.mag.position.y = parts.baseMagY + t * 0.2;
+            parts.mag.rotation.z = t * 0.14;
+            lHandGroup.position.set(baseLPos.x, baseLPos.y + t * 0.18, baseLPos.z + 0.04);
+          } else {
+            parts.mag.position.y = parts.baseMagY - t * 0.28;
+            parts.mag.rotation.z = -t * 0.22;
+            lHandGroup.position.set(baseLPos.x, baseLPos.y - 0.09 - t * 0.18, baseLPos.z + 0.05);
+          }
           if (t > 0.88) parts.mag.visible = false;
-          lHandGroup.position.set(baseLPos.x, baseLPos.y - 0.09 - t * 0.18, baseLPos.z + 0.05);
         } else if (reloadP < 0.72) {
-          // 3. Insert fresh mag upward
+          // 3. Insert fresh mag
           const t = (reloadP - 0.46) / 0.26;
           rotZ = 0.42;
           rotX = 0.14;
           posOffsetY = -0.04 + (t > 0.88 ? Math.sin(((t - 0.88) / 0.12) * Math.PI) * 0.025 : 0);
-          parts.mag.position.y = parts.baseMagY - (1 - t) * 0.28;
-          parts.mag.rotation.z = -(1 - t) * 0.22;
-          lHandGroup.position.set(baseLPos.x, baseLPos.y - 0.27 + t * 0.18, baseLPos.z + 0.05);
+          if (parts.topMag) {
+            parts.mag.position.y = parts.baseMagY + (1 - t) * 0.2;
+            parts.mag.rotation.z = (1 - t) * 0.14;
+            lHandGroup.position.set(baseLPos.x, baseLPos.y + (1 - t) * 0.18, baseLPos.z + 0.04);
+          } else {
+            parts.mag.position.y = parts.baseMagY - (1 - t) * 0.28;
+            parts.mag.rotation.z = -(1 - t) * 0.22;
+            lHandGroup.position.set(baseLPos.x, baseLPos.y - 0.27 + t * 0.18, baseLPos.z + 0.05);
+          }
         } else if (reloadP < 0.9) {
           // 4. Rack charging handle / bolt / slide
           const t = (reloadP - 0.72) / 0.18;

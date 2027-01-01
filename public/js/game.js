@@ -15,6 +15,7 @@ import { NetClient } from './net.js';
 const WEAPONS = {
   ak47:   { id: 'ak47',   name: 'AK-47',  dmg: 34, hsMult: 3.1, rpm: 600, mag: 30, reserve: 90, reload: 1.5, spread: 0.022, recoil: 0.026, range: 95, auto: true,  color: 0x6b4423 },
   m11:    { id: 'm11',    name: 'M11',    dmg: 22, hsMult: 2.2, rpm: 1080,mag: 32, reserve: 128,reload: 1.55,spread: 0.042, recoil: 0.017, range: 42, falloffStart: 8, falloffEnd: 36, minFalloff: 0.30, armorAbsorb: 0.72, auto: true,  color: 0x1b1e23 },
+  p90:    { id: 'p90',    name: 'P90',    dmg: 24, hsMult: 2.3, rpm: 860, mag: 50, reserve: 100,reload: 1.9, spread: 0.021, airSpread: 0.01, recoil: 0.015, bloomMult: 0.32, range: 62, falloffStart: 18, falloffEnd: 54, minFalloff: 0.55, armorAbsorb: 0.60, auto: true,  color: 0x1a1d22 },
   shotgun:{ id: 'shotgun',name: 'DB SHOTGUN', dmg: 18, pellets: 8, hsMult: 1.8, rpm: 280, mag: 2, reserve: 24, reload: 1.75, spread: 0.085, recoil: 0.09, range: 28, falloffStart: 6, falloffEnd: 24, minFalloff: 0.22, armorAbsorb: 0.48, auto: false, color: 0x1f2329 },
   awp:    { id: 'awp',    name: 'AWP',    dmg: 112,hsMult: 2.0, rpm: 55,  mag: 10, reserve: 30, reload: 2.1, spread: 0.004, recoil: 0.075, range: 120,auto: false, color: 0x2f5a3c },
   deagle: { id: 'deagle', name: 'DEAGLE', dmg: 52, hsMult: 2.6, rpm: 220, mag: 7,  reserve: 35, reload: 1.3, spread: 0.018, recoil: 0.045, range: 85, auto: false, color: 0xb5bec7 },
@@ -133,6 +134,7 @@ function updateViewmodelMesh(wpnId) {
 const SHOP_ITEMS = [
   { id: 'ak47',      type: 'weapon', name: 'AK-47 Rifle',     price: 2400, desc: 'Iconic high-damage automatic rifle. 1-tap headshots! [1]' },
   { id: 'm11',       type: 'weapon', name: 'M11 SMG',         price: 1250, desc: 'Suppressed 1080 RPM SMG. Shreds close-range unarmored, weak vs Kevlar & range! [1]' },
+  { id: 'p90',       type: 'weapon', name: 'P90 SMG',         price: 2100, desc: '50-rd bullpup SMG. High ROF, sharp running accuracy, mid range & solid vs Kevlar! [1]' },
   { id: 'shotgun',   type: 'weapon', name: 'Double Barrel Shotgun', price: 1600, desc: '8-pellet sawed-off break-action blast. Devastating up close, 2 shells! [1]' },
   { id: 'awp',       type: 'weapon', name: 'AWP Sniper',      price: 4200, desc: 'Heavy bolt-action sniper. One-shot body kill anywhere. [1]' },
   { id: 'deagle',    type: 'weapon', name: 'Desert Eagle',    price: 0,    desc: 'Starter heavy pistol. Always free in your inventory. [2]' },
@@ -181,8 +183,8 @@ const player = {
   grounded: true,
   crouch: false,
   weapon: 'deagle',
-  ammo: { ak47: 30, m11: 32, shotgun: 2, awp: 10, deagle: 7, knife: 99, he: 0, flash: 0, smoke: 0, pyro: 0 },
-  reserve: { ak47: 90, m11: 128, shotgun: 24, awp: 30, deagle: 35, knife: 0, he: 0, flash: 0, smoke: 0, pyro: 0 },
+  ammo: { ak47: 30, m11: 32, p90: 50, shotgun: 2, awp: 10, deagle: 7, knife: 99, he: 0, flash: 0, smoke: 0, pyro: 0 },
+  reserve: { ak47: 90, m11: 128, p90: 100, shotgun: 24, awp: 30, deagle: 35, knife: 0, he: 0, flash: 0, smoke: 0, pyro: 0 },
   reloading: 0,
   fireCd: 0,
   bloom: 0,
@@ -575,7 +577,7 @@ function setBrowserTab(tab) {
   else renderBuyMenu();
 }
 
-const PRIMARY_WEAPONS = ['ak47', 'awp', 'm11', 'shotgun'];
+const PRIMARY_WEAPONS = ['ak47', 'awp', 'm11', 'p90', 'shotgun'];
 let buyHistory = [];
 
 function canUndoPurchase(entry) {
@@ -880,8 +882,8 @@ function respawnLocal() {
   const savedFlash = player.ammo.flash || 0;
   const savedSmoke = player.ammo.smoke || 0;
   const savedPyro = player.ammo.pyro || 0;
-  player.ammo = { ak47: 30, m11: 32, shotgun: 2, awp: 10, deagle: 7, knife: 99, he: savedHe, flash: savedFlash, smoke: savedSmoke, pyro: savedPyro };
-  player.reserve = { ak47: 90, m11: 128, shotgun: 24, awp: 30, deagle: 35, knife: 0, he: 0, flash: 0, smoke: 0, pyro: 0 };
+  player.ammo = { ak47: 30, m11: 32, p90: 50, shotgun: 2, awp: 10, deagle: 7, knife: 99, he: savedHe, flash: savedFlash, smoke: savedSmoke, pyro: savedPyro };
+  player.reserve = { ak47: 90, m11: 128, p90: 100, shotgun: 24, awp: 30, deagle: 35, knife: 0, he: 0, flash: 0, smoke: 0, pyro: 0 };
   flashBlindTimer = 0;
   $('flashbang-overlay').style.opacity = '0';
   $('death-banner').classList.add('hidden');
@@ -910,10 +912,11 @@ function spawnBot(team, name, secretCheats = []) {
     banned: false,
     weapon: (() => {
       const r = Math.random();
-      if (r < 0.18) return 'awp';
-      if (r < 0.34) return 'm11';
-      if (r < 0.46) return 'shotgun';
-      if (r < 0.66) return 'deagle';
+      if (r < 0.16) return 'awp';
+      if (r < 0.3) return 'm11';
+      if (r < 0.44) return 'p90';
+      if (r < 0.56) return 'shotgun';
+      if (r < 0.72) return 'deagle';
       return 'ak47';
     })(),
     fireCd: 0.6 + Math.random() * 0.6,
@@ -1388,7 +1391,7 @@ function fireWeapon() {
         data: { ox: origin.x, oy: origin.y, oz: origin.z, vx: throwVel.x, vy: throwVel.y, vz: throwVel.z, ownerId: net.id, ownerName: player.name, ownerTeam: player.team, grenadeType: w.id }
       });
     }
-    switchWeapon(player.ownedWeapons.has('ak47') ? 'ak47' : (player.ownedWeapons.has('awp') ? 'awp' : (player.ownedWeapons.has('m11') ? 'm11' : (player.ownedWeapons.has('shotgun') ? 'shotgun' : 'deagle'))));
+    switchWeapon(PRIMARY_WEAPONS.find(id => player.ownedWeapons.has(id)) || 'deagle');
     return;
   }
 
@@ -1406,13 +1409,13 @@ function fireWeapon() {
 
   const noRecoil = player.activeCheats.has('norecoil');
   const { eye, dir: baseDir } = getAimRay();
-  const baseSpread = noRecoil ? 0 : (w.spread + player.bloom + (player.grounded ? 0 : 0.04));
+  const baseSpread = noRecoil ? 0 : (w.spread + player.bloom + (player.grounded ? 0 : (w.airSpread ?? 0.04)));
   const pellets = w.pellets || 1;
   const bigHead = player.activeCheats.has('bighead');
 
   if (!noRecoil) {
     player.pitch = Math.min(Math.PI / 2 - 0.05, player.pitch + w.recoil * 0.45);
-    player.bloom = Math.min(0.08, player.bloom + w.recoil * 0.5);
+    player.bloom = Math.min(0.08, player.bloom + w.recoil * (w.bloomMult ?? 0.5));
   }
 
   const hitsByEnt = new Map();
@@ -1463,8 +1466,8 @@ function fireWeapon() {
       const startTracer = eye.clone().addScaledVector(dir, 0.7).add(new THREE.Vector3(0, -0.1, 0));
       spawnTracer(startTracer, hitPoint, player.activeCheats.has('aimbot') ? 0xff4444 : 0xffe066);
       if (p === 0) {
-        vfx.triggerMuzzleLight(startTracer, 0xffc857, w.id === 'awp' ? 9.5 : (w.id === 'shotgun' ? 8.8 : (w.id === 'm11' ? 2.4 : 5.5)), w.id === 'm11' ? 0.035 : 0.055);
-        vfx.addTrauma(w.id === 'awp' ? 0.34 : (w.id === 'shotgun' ? 0.32 : (w.id === 'deagle' ? 0.18 : (w.id === 'm11' ? 0.045 : 0.08))));
+        vfx.triggerMuzzleLight(startTracer, 0xffc857, w.id === 'awp' ? 9.5 : (w.id === 'shotgun' ? 8.8 : (w.id === 'm11' ? 2.4 : (w.id === 'p90' ? 4.2 : 5.5))), w.id === 'm11' ? 0.035 : 0.055);
+        vfx.addTrauma(w.id === 'awp' ? 0.34 : (w.id === 'shotgun' ? 0.32 : (w.id === 'deagle' ? 0.18 : (w.id === 'm11' ? 0.045 : (w.id === 'p90' ? 0.055 : 0.08)))));
       }
       if (bestDist < w.range) {
         vfx.spawnImpact(hitPoint, !!hitEnt, hitEnt ? (pellets > 1 ? 3 : 8) : (pellets > 1 ? 3 : 6));
@@ -2389,7 +2392,7 @@ function cycleGrenade() {
   }
 }
 
-const WEAPON_ORDER = ['ak47', 'awp', 'deagle', 'knife', 'he', 'flash', 'smoke', 'pyro', 'm11', 'shotgun'];
+const WEAPON_ORDER = ['ak47', 'awp', 'm11', 'p90', 'shotgun', 'deagle', 'knife', 'he', 'flash', 'smoke', 'pyro'];
 let lastWheelSwap = 0;
 
 window.addEventListener('wheel', (e) => {
@@ -3213,7 +3216,7 @@ function updateBots(dt) {
         const hasAimbot = bot.activeCheats.has('aimbot');
         const hasNoRecoil = bot.activeCheats.has('norecoil');
         const w = WEAPONS[bot.weapon];
-        bot.fireCd = (bot.weapon === 'm11' ? 0.14 : (hasAimbot ? 0.24 : 0.48)) + Math.random() * (bot.weapon === 'm11' ? 0.1 : 0.35);
+        bot.fireCd = ((bot.weapon === 'm11' || bot.weapon === 'p90') ? 0.14 : (hasAimbot ? 0.24 : 0.48)) + Math.random() * ((bot.weapon === 'm11' || bot.weapon === 'p90') ? 0.1 : 0.35);
 
         const hitChance = hasAimbot ? 0.82 : (hasNoRecoil ? 0.52 : 0.3);
         const hs = Math.random() < (hasAimbot ? 0.68 : 0.16);

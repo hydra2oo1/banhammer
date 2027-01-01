@@ -138,6 +138,26 @@ class SoundEngine {
       src.connect(filter).connect(gain).connect(this.bus('sfx'));
       src.start(now);
       src.stop(now + 0.5);
+    } else if (weapon === 'p90') {
+      // Crisp high-RPM 5.7mm P90 crack
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(2200, now);
+      filter.frequency.exponentialRampToValueAtTime(640, now + 0.095);
+      filter.Q.setValueAtTime(0.85, now);
+      gain.gain.setValueAtTime(0.4 * volume, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(205, now);
+      osc.frequency.exponentialRampToValueAtTime(62, now + 0.055);
+      oscGain.gain.setValueAtTime(0.2 * volume, now);
+      oscGain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+      osc.connect(oscGain).connect(this.bus('sfx'));
+      osc.start(now);
+      osc.stop(now + 0.065);
+      src.connect(filter).connect(gain).connect(this.bus('sfx'));
+      src.start(now);
+      src.stop(now + 0.115);
     } else if (weapon === 'm11') {
       // Tight suppressed MAC-11 rapid pneumatic pop
       filter.type = 'bandpass';
