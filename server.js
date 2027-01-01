@@ -280,11 +280,15 @@ function handleMessage(client, msg) {
           client.cheatHistory.add(ch);
         }
       }
+      if (msg.ping !== undefined) {
+        client.ping = Math.max(0, Math.min(9999, Math.round(Number(msg.ping) || 0)));
+      }
       broadcastRoom(room, {
         type: 'peer_state',
         id: client.id,
         state: client.state,
         stats: client.stats,
+        ping: client.ping ?? 0,
         spinbot: client.activeCheats.includes('spinbot'),
         fakeLag: client.activeCheats.includes('fakelag')
       }, client.id);

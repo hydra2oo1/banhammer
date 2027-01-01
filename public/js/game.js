@@ -210,6 +210,7 @@ const player = {
   kills: 0,
   deaths: 0,
   headshots: 0,
+  ping: 0,
   susScore: 0,
   snaps: 0,
   prefires: 0,
@@ -2164,9 +2165,9 @@ function renderScoreboard() {
   $('sb-room-lbl').textContent = `ROOM: ${roomId}`;
 
   const rows = [
-    { id: 'local', name: player.name + ' (YOU)', team: player.team, kills: player.kills, deaths: player.deaths, hs: player.headshots, hackBanRounds: player.hackBanRounds || 0, isSelf: true },
+    { id: 'local', name: player.name + ' (YOU)', team: player.team, kills: player.kills, deaths: player.deaths, hs: player.headshots, ping: net.connected ? player.ping : 0, isBot: false, hackBanRounds: player.hackBanRounds || 0, isSelf: true },
     ...Array.from(entities.values()).map(e => ({
-      id: e.id, name: e.name, team: e.team, kills: e.kills, deaths: e.deaths, hs: e.headshots, hackBanRounds: e.hackBanRounds || 0, isSelf: false
+      id: e.id, name: e.name, team: e.team, kills: e.kills, deaths: e.deaths, hs: e.headshots, ping: e.ping ?? 0, isBot: !!e.isBot, hackBanRounds: e.hackBanRounds || 0, isSelf: false
     }))
   ].sort((a, b) => (a.team === b.team ? b.kills - a.kills : (a.team === 'CT' ? -1 : 1)));
 
@@ -2174,6 +2175,20 @@ function renderScoreboard() {
     const hsPct = r.kills > 0 ? Math.round((r.hs / r.kills) * 100) : 0;
     const statusTxt = r.hackBanRounds > 0 ? `NO HAX (${r.hackBanRounds}R)` : 'ACTIVE';
     const statusCol = r.hackBanRounds > 0 ? '#ffba26' : '#8dff9b';
+    let pingTxt = 'BOT';
+    let pingCol = '#8a9199';
+    if (!r.isBot) {
+      if (r.isSelf && !net.connected) {
+        pingTxt = '0 ms';
+        pingCol = '#4dff6b';
+      } else if (r.ping > 0) {
+        pingTxt = `${r.ping} ms`;
+        pingCol = r.ping < 60 ? '#4dff6b' : (r.ping <= 120 ? '#ffba26' : '#ff5a5a');
+      } else {
+        pingTxt = '—';
+        pingCol = '#8a9199';
+      }
+    }
     const tr = document.createElement('tr');
     tr.innerHTML = `
       <td class="${r.team === 'CT' ? 'sb-team-ct' : 'sb-team-t'}">${r.team}</td>
@@ -2181,6 +2196,7 @@ function renderScoreboard() {
       <td>${r.kills}</td>
       <td>${r.deaths}</td>
       <td>${hsPct}%</td>
+      <td style="color:${pingCol};font-weight:bold;">${pingTxt}</td>
       <td style="color:${statusCol};">${statusTxt}</td>
       <td>${!r.isSelf ? `<button class="sb-accuse-btn" data-id="${r.id}">HACKUSATE</button>` : '—'}</td>
     `;
@@ -3019,6 +3035,7 @@ net.on('peer_state', (msg) => {
   ent.hp = msg.state.hp;
   ent.alive = msg.state.alive;
   ent.weapon = msg.state.weapon;
+  if (typeof msg.ping === 'number') ent.ping = msg.ping;
   ent.spinbot = !!msg.spinbot;
   if (msg.stats) {
     ent.kills = msg.stats.kills;
@@ -3047,6 +3064,13 @@ net.on('peer_shoot', (msg) => {
 net.on('chat', (msg) => {
   if (msg.senderId !== net.id) addChat(msg.senderName, msg.text, msg.team);
 });
+net.on('pong', (msg) => {
+  if (typeof msg.ts !== 'number') return;
+  const rtt = Math.max(1, Math.round(performance.now() - msg.ts));
+  player.ping = player.ping > 0 ? Math.round(player.ping * 0.4 + rtt * 0.6) : rtt;
+  if (scoreboardOpen) renderScoreboard();
+});
+let lastPingSend = 0;
 net.on('trial_start', (msg) => {
   trialActive = msg.trial;
   myVotedTrialId = msg.trial.accuserId === net.id ? msg.trial.id : null;
@@ -4055,11 +4079,16 @@ function updatePlayer(dt) {
 
   // Send state to multiplayer server
   const now = performance.now();
+  if (net.connected && now - lastPingSend > 2000) {
+    lastPingSend = now;
+    net.send({ type: 'ping', ts: now });
+  }
   if (net.connected && now - lastStateSend > 55) {
     lastStateSend = now;
     const jitter = player.activeCheats.has('fakelag') ? (Math.random() - 0.5) * 1.6 : 0;
     net.send({
       type: 'state',
+      ping: player.ping,
       state: {
         x: player.pos.x + jitter,
         y: player.pos.y,
