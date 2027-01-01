@@ -23,7 +23,7 @@ const DECK_H = 0.55;
 //  'N'  = Stairs going UP toward North (-Z)
 //  'S'  = Stairs going UP toward South (+Z)
 export const GRID = [
-  ['L','L','L','L','E','U','U','U','U','U','U','.','.'], // R0
+  ['L','L','C','C','E','U','U','U','U','U','U','.','.'], // R0
   ['L','A','.','C','E','U','U','U','U','U','U','U','.'], // R1
   ['L','L','L','L','L','U','.','.','U','B','B','U','.'], // R2
   ['S','S','.','.','L','.','.','.','U','U','U','N','.'], // R3
@@ -32,10 +32,10 @@ export const GRID = [
   ['U','U','.','.','L','.','U','.','.','.','.','L','.'], // R6
   ['U','U','.','.','L','.','U','W','L','L','L','L','.'], // R7
   ['U','U','U','O','O','O','U','.','.','L','.','.','.'], // R8
-  ['U','U','.','L','L','L','.','.','.','L','.','.','.'], // R9
+  ['U','U','.','.','L','L','.','.','.','L','.','.','.'], // R9
   ['U','U','.','.','L','L','.','L','L','L','.','.','.'], // R10
-  ['U','U','W','L','L','L','L','L','L','L','.','.','.'], // R11
-  ['U','U','W','L','L','T','T','L','L','.','.','.','.'], // R12
+  ['U','U','.','.','L','L','L','L','L','L','.','.','.'], // R11
+  ['U','U','W','L','L','T','T','T','L','.','.','.','.'], // R12
 ];
 
 export const PROPS = [
@@ -131,7 +131,7 @@ function buildFromGrid() {
           waypoints.push({ x, y: 0, z });
         }
         if (ch === 'A') siteA = { id: 'A', x, y: 0, z, radius: 5.0 };
-        if (ch === 'C') ctSpawns.push({ x, z }, { x: x - 2, z: z - 2 }, { x: x + 2, z: z - 2 }, { x: x - 2, z: z + 2 }, { x: x + 2, z: z + 2 });
+        if (ch === 'C') ctSpawns.push({ x, z });
         if (ch === 'T') tSpawns.push({ x, z });
       }
     }
@@ -148,17 +148,21 @@ function buildFromGrid() {
     };
   }
 
-  // Expand T spawns neatly across the two 'T' cells + adjacent lower row 12 col 4
-  const extraT = [];
-  if (tSpawns.length >= 2) {
-    extraT.push(
-      tSpawns[0],
-      tSpawns[1],
-      { x: tSpawns[0].x, z: tSpawns[0].z - 2.2 },
-      { x: tSpawns[1].x, z: tSpawns[1].z - 2.2 },
-      { x: (tSpawns[0].x + tSpawns[1].x) / 2, z: tSpawns[0].z + 1.8 }
-    );
-  }
+  // Spread 5 spawns evenly across all 'C' and 'T' cells (no stacking in first cell!)
+  const expandSpawns = (cells) => {
+    if (!cells.length) return [];
+    const out = [];
+    const offsets = [[0, 0], [-1.8, -1.6], [1.8, 1.6], [-1.8, 1.6], [1.8, -1.6]];
+    for (let i = 0; i < 5; i++) {
+      const base = cells[i % cells.length];
+      const pass = Math.floor(i / cells.length);
+      const [ox, oz] = pass === 0 ? [0, 0] : offsets[pass % offsets.length];
+      out.push({ x: base.x + ox, z: base.z + oz });
+    }
+    return out;
+  };
+  const finalCt = expandSpawns(ctSpawns);
+  const finalT = expandSpawns(tSpawns);
 
   // Place user-authored cover crates & CS-style double wooden doors (zero-overlap 1.8m crate sizing!)
   for (const p of PROPS) {
@@ -198,8 +202,8 @@ function buildFromGrid() {
 
   return {
     boxes,
-    ctSpawns: ctSpawns.slice(0, 5),
-    tSpawns: extraT.length ? extraT : tSpawns,
+    ctSpawns: finalCt,
+    tSpawns: finalT,
     waypoints,
     bombSites: { A: siteA, B: siteB }
   };
