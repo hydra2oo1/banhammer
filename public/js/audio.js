@@ -119,6 +119,45 @@ class SoundEngine {
       src.connect(filter).connect(gain).connect(this.bus('sfx'));
       src.start(now);
       src.stop(now + 0.66);
+    } else if (weapon === 'shotgun') {
+      // Booming 12-gauge double-barrel shotgun blast
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(3600, now);
+      filter.frequency.exponentialRampToValueAtTime(220, now + 0.42);
+      gain.gain.setValueAtTime(0.82 * volume, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
+
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(115, now);
+      osc.frequency.exponentialRampToValueAtTime(26, now + 0.28);
+      oscGain.gain.setValueAtTime(0.6 * volume, now);
+      oscGain.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
+      osc.connect(oscGain).connect(this.bus('sfx'));
+      osc.start(now);
+      osc.stop(now + 0.34);
+      src.connect(filter).connect(gain).connect(this.bus('sfx'));
+      src.start(now);
+      src.stop(now + 0.5);
+    } else if (weapon === 'm11') {
+      // Tight suppressed MAC-11 rapid pneumatic pop
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(1450, now);
+      filter.frequency.exponentialRampToValueAtTime(520, now + 0.065);
+      filter.Q.setValueAtTime(1.1, now);
+      gain.gain.setValueAtTime(0.3 * volume, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
+
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(240, now);
+      osc.frequency.exponentialRampToValueAtTime(75, now + 0.04);
+      oscGain.gain.setValueAtTime(0.16 * volume, now);
+      oscGain.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
+      osc.connect(oscGain).connect(this.bus('sfx'));
+      osc.start(now);
+      osc.stop(now + 0.05);
+      src.connect(filter).connect(gain).connect(this.bus('sfx'));
+      src.start(now);
+      src.stop(now + 0.08);
     } else if (weapon === 'deagle') {
       filter.frequency.setValueAtTime(3400, now);
       filter.frequency.exponentialRampToValueAtTime(300, now + 0.28);

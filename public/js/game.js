@@ -14,12 +14,14 @@ import { NetClient } from './net.js';
 // ================== WEAPON SPECS ==================
 const WEAPONS = {
   ak47:   { id: 'ak47',   name: 'AK-47',  dmg: 34, hsMult: 3.1, rpm: 600, mag: 30, reserve: 90, reload: 1.5, spread: 0.022, recoil: 0.026, range: 95, auto: true,  color: 0x6b4423 },
+  m11:    { id: 'm11',    name: 'M11',    dmg: 22, hsMult: 2.2, rpm: 1080,mag: 32, reserve: 128,reload: 1.55,spread: 0.042, recoil: 0.017, range: 42, falloffStart: 8, falloffEnd: 36, minFalloff: 0.30, armorAbsorb: 0.72, auto: true,  color: 0x1b1e23 },
+  shotgun:{ id: 'shotgun',name: 'DB SHOTGUN', dmg: 18, pellets: 8, hsMult: 1.8, rpm: 280, mag: 2, reserve: 24, reload: 1.75, spread: 0.085, recoil: 0.09, range: 28, falloffStart: 6, falloffEnd: 24, minFalloff: 0.22, armorAbsorb: 0.48, auto: false, color: 0x1f2329 },
   awp:    { id: 'awp',    name: 'AWP',    dmg: 112,hsMult: 2.0, rpm: 55,  mag: 10, reserve: 30, reload: 2.1, spread: 0.004, recoil: 0.075, range: 120,auto: false, color: 0x2f5a3c },
   deagle: { id: 'deagle', name: 'DEAGLE', dmg: 52, hsMult: 2.6, rpm: 220, mag: 7,  reserve: 35, reload: 1.3, spread: 0.018, recoil: 0.045, range: 85, auto: false, color: 0xb5bec7 },
   knife:  { id: 'knife',  name: 'KNIFE',  dmg: 58, hsMult: 1.7, rpm: 140, mag: 99, reserve: 0,  reload: 0,   spread: 0.0,   recoil: 0.01,  range: 3.4,auto: true,  color: 0xd0d8e0 },
   he:     { id: 'he',     name: 'HE GRENADE', dmg: 98, hsMult: 1.0, rpm: 60, mag: 1, reserve: 0, reload: 0, spread: 0.0, recoil: 0.02, range: 28, auto: false, color: 0x4f5a38 },
   flash:  { id: 'flash',  name: 'FLASHBANG',  dmg: 0,  hsMult: 1.0, rpm: 60, mag: 1, reserve: 0, reload: 0, spread: 0.0, recoil: 0.02, range: 28, auto: false, color: 0xf0edd2 },
-  smoke:  { id: 'smoke',  name: 'SMOKE RED',  dmg: 0,  hsMult: 1.0, rpm: 60, mag: 1, reserve: 0, reload: 0, spread: 0.0, recoil: 0.02, range: 28, auto: false, color: 0x3d4a2f },
+  smoke:  { id: 'smoke',  name: 'SMOKE GREN', dmg: 0,  hsMult: 1.0, rpm: 60, mag: 1, reserve: 0, reload: 0, spread: 0.0, recoil: 0.02, range: 28, auto: false, color: 0x1b1d21 },
   pyro:   { id: 'pyro',   name: 'PYRO GREN',  dmg: 36, hsMult: 1.0, rpm: 60, mag: 1, reserve: 0, reload: 0, spread: 0.0, recoil: 0.02, range: 28, auto: false, color: 0xffa826 }
 };
 
@@ -130,13 +132,15 @@ function updateViewmodelMesh(wpnId) {
 // Buyable Weapons & Gear catalog
 const SHOP_ITEMS = [
   { id: 'ak47',      type: 'weapon', name: 'AK-47 Rifle',     price: 2400, desc: 'Iconic high-damage automatic rifle. 1-tap headshots!' },
+  { id: 'm11',       type: 'weapon', name: 'M11 SMG',         price: 1250, desc: 'Suppressed 1080 RPM SMG. Shreds close-range unarmored, weak vs Kevlar & range! [9]' },
+  { id: 'shotgun',   type: 'weapon', name: 'Double Barrel Shotgun', price: 1600, desc: '8-pellet sawed-off break-action blast. Devastating up close, 2 shells! [0]' },
   { id: 'awp',       type: 'weapon', name: 'AWP Sniper',      price: 4200, desc: 'Heavy bolt-action sniper. One-shot body kill anywhere.' },
   { id: 'deagle',    type: 'weapon', name: 'Desert Eagle',    price: 0,    desc: 'Starter heavy pistol. Always free in your inventory.' },
   { id: 'armor',     type: 'gear',   name: 'Kevlar + Helmet', price: 800,  desc: '100 Armor. Absorbs 45% of incoming bullet damage.' },
   { id: 'defusekit', type: 'gear',   name: 'Defuse Kit (CT)', price: 400,  desc: 'Cuts C4 defuse time from 4.5s down to 2.5s!' },
   { id: 'he',        type: 'grenade',name: 'HE Hand Grenade', price: 300,  desc: 'M67 frag grenade. Bounces off walls and explodes for splash damage! [5]' },
   { id: 'flash',     type: 'grenade',name: 'M-84 Flashbang',  price: 200,  desc: 'Blinds enemies & bots looking at it with a whiteout flash & ring! [6]' },
-  { id: 'smoke',     type: 'grenade',name: 'M18 Smoke Red',   price: 300,  desc: 'Thick billowing red smoke cloud that blocks vision & bots for 14s! [7]' },
+  { id: 'smoke',     type: 'grenade',name: 'Smoke Grenade',   price: 300,  desc: 'Thick billowing smoke cloud that blocks vision & bots for 14s! [7]' },
   { id: 'pyro',      type: 'grenade',name: 'Pyro Grenade',    price: 400,  desc: 'Shatters on impact into a burning fire pool (36 DPS, 7.5s)! [8]' }
 ];
 
@@ -177,8 +181,8 @@ const player = {
   grounded: true,
   crouch: false,
   weapon: 'deagle',
-  ammo: { ak47: 30, awp: 10, deagle: 7, knife: 99, he: 0, flash: 0, smoke: 0, pyro: 0 },
-  reserve: { ak47: 90, awp: 30, deagle: 35, knife: 0, he: 0, flash: 0, smoke: 0, pyro: 0 },
+  ammo: { ak47: 30, m11: 32, shotgun: 2, awp: 10, deagle: 7, knife: 99, he: 0, flash: 0, smoke: 0, pyro: 0 },
+  reserve: { ak47: 90, m11: 128, shotgun: 24, awp: 30, deagle: 35, knife: 0, he: 0, flash: 0, smoke: 0, pyro: 0 },
   reloading: 0,
   fireCd: 0,
   bloom: 0,
@@ -784,8 +788,8 @@ function respawnLocal() {
   const savedFlash = player.ammo.flash || 0;
   const savedSmoke = player.ammo.smoke || 0;
   const savedPyro = player.ammo.pyro || 0;
-  player.ammo = { ak47: 30, awp: 10, deagle: 7, knife: 99, he: savedHe, flash: savedFlash, smoke: savedSmoke, pyro: savedPyro };
-  player.reserve = { ak47: 90, awp: 30, deagle: 35, knife: 0, he: 0, flash: 0, smoke: 0, pyro: 0 };
+  player.ammo = { ak47: 30, m11: 32, shotgun: 2, awp: 10, deagle: 7, knife: 99, he: savedHe, flash: savedFlash, smoke: savedSmoke, pyro: savedPyro };
+  player.reserve = { ak47: 90, m11: 128, shotgun: 24, awp: 30, deagle: 35, knife: 0, he: 0, flash: 0, smoke: 0, pyro: 0 };
   flashBlindTimer = 0;
   $('flashbang-overlay').style.opacity = '0';
   $('death-banner').classList.add('hidden');
@@ -809,9 +813,17 @@ function spawnBot(team, name, secretCheats = []) {
     yaw: team === 'CT' ? Math.PI : 0,
     pitch: 0,
     hp: 100,
+    armor: Math.random() < 0.65 ? 100 : 0,
     alive: true,
     banned: false,
-    weapon: Math.random() < 0.25 ? 'awp' : (Math.random() < 0.3 ? 'deagle' : 'ak47'),
+    weapon: (() => {
+      const r = Math.random();
+      if (r < 0.18) return 'awp';
+      if (r < 0.34) return 'm11';
+      if (r < 0.46) return 'shotgun';
+      if (r < 0.66) return 'deagle';
+      return 'ak47';
+    })(),
     fireCd: 0.6 + Math.random() * 0.6,
     targetWp: wp,
     strafeDir: Math.random() < 0.5 ? -1 : 1,
@@ -1050,7 +1062,7 @@ function spawnSmokeCloud(pos) {
   sound.playSmokePop();
   const group = new THREE.Group();
   group.position.set(pos.x, Math.max(0.2, pos.y), pos.z);
-  const palette = [0xc94f4d, 0xa84746, 0x996b6b, 0xd46a66];
+  const palette = [0xd4d8dc, 0xbec3c9, 0xadb2b8, 0xe2e5e8];
   const puffs = [];
   for (let i = 0; i < 18; i++) {
     const mat = new THREE.MeshStandardMaterial({
@@ -1284,7 +1296,7 @@ function fireWeapon() {
         data: { ox: origin.x, oy: origin.y, oz: origin.z, vx: throwVel.x, vy: throwVel.y, vz: throwVel.z, ownerId: net.id, ownerName: player.name, ownerTeam: player.team, grenadeType: w.id }
       });
     }
-    switchWeapon(player.ownedWeapons.has('ak47') ? 'ak47' : (player.ownedWeapons.has('awp') ? 'awp' : 'deagle'));
+    switchWeapon(player.ownedWeapons.has('ak47') ? 'ak47' : (player.ownedWeapons.has('awp') ? 'awp' : (player.ownedWeapons.has('m11') ? 'm11' : (player.ownedWeapons.has('shotgun') ? 'shotgun' : 'deagle'))));
     return;
   }
 
@@ -1301,90 +1313,136 @@ function fireWeapon() {
   vmMuzzle.material.opacity = w.id === 'knife' ? 0 : 1;
 
   const noRecoil = player.activeCheats.has('norecoil');
-  const { eye, dir } = getAimRay();
-
-  // Apply spread
-  const spread = noRecoil ? 0 : (w.spread + player.bloom + (player.grounded ? 0 : 0.04));
-  dir.x += (Math.random() - 0.5) * spread;
-  dir.y += (Math.random() - 0.5) * spread;
-  dir.z += (Math.random() - 0.5) * spread;
-  dir.normalize();
+  const { eye, dir: baseDir } = getAimRay();
+  const baseSpread = noRecoil ? 0 : (w.spread + player.bloom + (player.grounded ? 0 : 0.04));
+  const pellets = w.pellets || 1;
+  const bigHead = player.activeCheats.has('bighead');
 
   if (!noRecoil) {
     player.pitch = Math.min(Math.PI / 2 - 0.05, player.pitch + w.recoil * 0.45);
     player.bloom = Math.min(0.08, player.bloom + w.recoil * 0.5);
   }
 
-  const wallDist = raycastMap(eye.x, eye.y, eye.z, dir.x, dir.y, dir.z, w.range);
-  let bestDist = wallDist;
-  let hitEnt = null;
-  let isHeadshot = false;
-  const bigHead = player.activeCheats.has('bighead');
+  const hitsByEnt = new Map();
+  let anyHit = false;
+  let anyHeadshot = false;
+  let firstHitPoint = null;
+  let firstDir = baseDir.clone();
 
-  for (const ent of entities.values()) {
-    if (!ent.alive || ent.banned || ent.team === player.team) continue;
-    // Cylinder + Head sphere check
-    const headCenter = new THREE.Vector3(ent.pos.x, ent.pos.y + 1.68, ent.pos.z);
-    const headRadius = bigHead ? 0.62 : 0.3;
-    const tHead = intersectSphere(eye, dir, headCenter, headRadius);
-    if (tHead !== null && tHead < bestDist) {
-      bestDist = tHead;
-      hitEnt = ent;
-      isHeadshot = true;
-      continue;
+  for (let p = 0; p < pellets; p++) {
+    const dir = baseDir.clone();
+    const spread = pellets > 1 ? Math.max(0.055, baseSpread) : baseSpread;
+    dir.x += (Math.random() - 0.5) * spread;
+    dir.y += (Math.random() - 0.5) * spread;
+    dir.z += (Math.random() - 0.5) * spread;
+    dir.normalize();
+    if (p === 0) firstDir = dir.clone();
+
+    const wallDist = raycastMap(eye.x, eye.y, eye.z, dir.x, dir.y, dir.z, w.range);
+    let bestDist = wallDist;
+    let hitEnt = null;
+    let isHeadshot = false;
+
+    for (const ent of entities.values()) {
+      if (!ent.alive || ent.banned || ent.team === player.team) continue;
+      // Cylinder + Head sphere check
+      const headCenter = new THREE.Vector3(ent.pos.x, ent.pos.y + 1.68, ent.pos.z);
+      const headRadius = bigHead ? 0.62 : 0.3;
+      const tHead = intersectSphere(eye, dir, headCenter, headRadius);
+      if (tHead !== null && tHead < bestDist) {
+        bestDist = tHead;
+        hitEnt = ent;
+        isHeadshot = true;
+        continue;
+      }
+      const bodyCenter = new THREE.Vector3(ent.pos.x, ent.pos.y + 1.0, ent.pos.z);
+      const tBody = intersectSphere(eye, dir, bodyCenter, 0.54);
+      if (tBody !== null && tBody < bestDist) {
+        bestDist = tBody;
+        hitEnt = ent;
+        isHeadshot = false;
+      }
     }
-    const bodyCenter = new THREE.Vector3(ent.pos.x, ent.pos.y + 1.0, ent.pos.z);
-    const tBody = intersectSphere(eye, dir, bodyCenter, 0.54);
-    if (tBody !== null && tBody < bestDist) {
-      bestDist = tBody;
-      hitEnt = ent;
-      isHeadshot = false;
+
+    const hitPoint = eye.clone().addScaledVector(dir, bestDist);
+    if (p === 0) firstHitPoint = hitPoint;
+
+    if (w.id !== 'knife') {
+      const startTracer = eye.clone().addScaledVector(dir, 0.7).add(new THREE.Vector3(0, -0.1, 0));
+      spawnTracer(startTracer, hitPoint, player.activeCheats.has('aimbot') ? 0xff4444 : 0xffe066);
+      if (p === 0) {
+        vfx.triggerMuzzleLight(startTracer, 0xffc857, w.id === 'awp' ? 9.5 : (w.id === 'shotgun' ? 8.8 : (w.id === 'm11' ? 2.4 : 5.5)), w.id === 'm11' ? 0.035 : 0.055);
+        vfx.addTrauma(w.id === 'awp' ? 0.34 : (w.id === 'shotgun' ? 0.32 : (w.id === 'deagle' ? 0.18 : (w.id === 'm11' ? 0.045 : 0.08))));
+      }
+      if (bestDist < w.range) {
+        vfx.spawnImpact(hitPoint, !!hitEnt, hitEnt ? (pellets > 1 ? 3 : 8) : (pellets > 1 ? 3 : 6));
+      }
+    }
+
+    if (hitEnt) {
+      let pDmg = Math.round(w.dmg * (isHeadshot ? w.hsMult : 1));
+      if (w.falloffStart !== undefined && bestDist > w.falloffStart) {
+        const t = Math.min(1, (bestDist - w.falloffStart) / (w.falloffEnd - w.falloffStart));
+        pDmg = Math.max(1, Math.round(pDmg * (1 - t * (1 - (w.minFalloff ?? 0.3)))));
+      }
+      anyHit = true;
+      if (isHeadshot) anyHeadshot = true;
+      const prev = hitsByEnt.get(hitEnt.id) || { ent: hitEnt, dmg: 0, hs: false, hitPoint };
+      prev.dmg += pDmg;
+      prev.hs = prev.hs || isHeadshot;
+      prev.hitPoint = hitPoint;
+      hitsByEnt.set(hitEnt.id, prev);
     }
   }
 
-  const hitPoint = eye.clone().addScaledVector(dir, bestDist);
-  if (w.id !== 'knife') {
-    const startTracer = eye.clone().addScaledVector(dir, 0.7).add(new THREE.Vector3(0, -0.1, 0));
-    spawnTracer(startTracer, hitPoint, player.activeCheats.has('aimbot') ? 0xff4444 : 0xffe066);
-    vfx.triggerMuzzleLight(startTracer, 0xffc857, w.id === 'awp' ? 9.5 : 5.5, 0.055);
-    vfx.addTrauma(w.id === 'awp' ? 0.34 : (w.id === 'deagle' ? 0.18 : 0.08));
-    if (bestDist < w.range) {
-      vfx.spawnImpact(hitPoint, !!hitEnt, hitEnt ? 8 : 6);
-    }
-  }
-
-  let damage = 0;
-  if (hitEnt) {
-    damage = Math.round(w.dmg * (isHeadshot ? w.hsMult : 1));
+  if (anyHit) {
     player.hitmarker = 0.14;
-    player.hitmarkerHs = isHeadshot;
-    sound.playHit(isHeadshot);
+    player.hitmarkerHs = anyHeadshot;
+    sound.playHit(anyHeadshot);
 
     if (player.activeCheats.has('aimbot')) {
       player.snaps++;
-      player.susScore += isHeadshot ? 14 : 6;
+      player.susScore += anyHeadshot ? 14 : 6;
     }
     if (player.activeCheats.has('triggerbot')) {
       player.prefires++;
       player.susScore += 8;
     }
 
-    if (hitEnt.isBot) {
-      damageEntity(hitEnt, damage, player, w.id, isHeadshot);
+    for (const h of hitsByEnt.values()) {
+      if (h.ent.isBot) {
+        damageEntity(h.ent, h.dmg, player, w.id, h.hs);
+      }
     }
   }
 
   if (net.connected) {
-    net.send({
-      type: 'shoot',
-      origin: { x: eye.x, y: eye.y, z: eye.z },
-      dir: { x: dir.x, y: dir.y, z: dir.z },
-      weapon: w.id,
-      hitPos: { x: hitPoint.x, y: hitPoint.y, z: hitPoint.z },
-      hitPlayerId: hitEnt && !hitEnt.isBot ? hitEnt.id : null,
-      damage,
-      headshot: isHeadshot
-    });
+    const remoteHits = [...hitsByEnt.values()].filter(h => !h.ent.isBot);
+    if (remoteHits.length > 0) {
+      for (const h of remoteHits) {
+        net.send({
+          type: 'shoot',
+          origin: { x: eye.x, y: eye.y, z: eye.z },
+          dir: { x: firstDir.x, y: firstDir.y, z: firstDir.z },
+          weapon: w.id,
+          hitPos: { x: h.hitPoint.x, y: h.hitPoint.y, z: h.hitPoint.z },
+          hitPlayerId: h.ent.id,
+          damage: h.dmg,
+          headshot: h.hs
+        });
+      }
+    } else if (firstHitPoint) {
+      net.send({
+        type: 'shoot',
+        origin: { x: eye.x, y: eye.y, z: eye.z },
+        dir: { x: firstDir.x, y: firstDir.y, z: firstDir.z },
+        weapon: w.id,
+        hitPos: { x: firstHitPoint.x, y: firstHitPoint.y, z: firstHitPoint.z },
+        hitPlayerId: null,
+        damage: 0,
+        headshot: false
+      });
+    }
   }
 }
 
@@ -1493,6 +1551,7 @@ function startNewRound(increment = false) {
       ent.model.group.rotation.y = ent.yaw;
       if (ent.model.animState) ent.model.animState.facingYaw = ent.yaw;
       ent.hp = 100;
+      ent.armor = Math.random() < 0.65 ? 100 : 0;
       ent.alive = true;
       ent.model.group.visible = true;
       ent.respawnTimer = 0;
@@ -1617,7 +1676,14 @@ function checkRoundConditions() {
 
 function damageEntity(victim, dmg, attacker, weaponId, hs) {
   if (!victim.alive) return;
-  victim.hp -= dmg;
+  let actual = dmg;
+  if (victim.armor > 0) {
+    const absorbRate = WEAPONS[weaponId]?.armorAbsorb ?? 0.45;
+    const absorbed = Math.min(victim.armor, Math.round(dmg * absorbRate));
+    victim.armor -= absorbed;
+    actual = dmg - absorbed;
+  }
+  victim.hp -= actual;
   if (victim.hp <= 0) {
     victim.hp = 0;
     victim.alive = false;
@@ -1668,7 +1734,8 @@ function damageLocal(dmg, attackerName, attackerId, attackerTeam, weaponId, hs, 
   if (!player.alive || player.banned) return;
   let actual = dmg;
   if (player.armor > 0) {
-    const absorbed = Math.min(player.armor, Math.round(dmg * 0.45));
+    const absorbRate = WEAPONS[weaponId]?.armorAbsorb ?? 0.45;
+    const absorbed = Math.min(player.armor, Math.round(dmg * absorbRate));
     player.armor -= absorbed;
     actual = dmg - absorbed;
   }
@@ -2191,6 +2258,8 @@ window.addEventListener('keydown', (e) => {
   else if (e.key === '6') switchWeapon('flash');
   else if (e.key === '7') switchWeapon('smoke');
   else if (e.key === '8') switchWeapon('pyro');
+  else if (e.key === '9') switchWeapon('m11');
+  else if (e.key === '0') switchWeapon('shotgun');
 });
 
 window.addEventListener('keyup', (e) => { keys[e.code] = false; });
@@ -2986,11 +3055,15 @@ function updateBots(dt) {
         const hasAimbot = bot.activeCheats.has('aimbot');
         const hasNoRecoil = bot.activeCheats.has('norecoil');
         const w = WEAPONS[bot.weapon];
-        bot.fireCd = (hasAimbot ? 0.24 : 0.48) + Math.random() * 0.35;
+        bot.fireCd = (bot.weapon === 'm11' ? 0.14 : (hasAimbot ? 0.24 : 0.48)) + Math.random() * (bot.weapon === 'm11' ? 0.1 : 0.35);
 
         const hitChance = hasAimbot ? 0.82 : (hasNoRecoil ? 0.52 : 0.3);
         const hs = Math.random() < (hasAimbot ? 0.68 : 0.16);
-        const dmg = Math.round(w.dmg * (hs ? 1.8 : 0.72));
+        let dmg = Math.round(w.dmg * (w.pellets ? Math.max(1, Math.round(w.pellets * 0.48)) : 1) * (hs ? 1.8 : 0.72));
+        if (w.falloffStart !== undefined && targetDist > w.falloffStart) {
+          const t = Math.min(1, (targetDist - w.falloffStart) / (w.falloffEnd - w.falloffStart));
+          dmg = Math.max(1, Math.round(dmg * (1 - t * (1 - (w.minFalloff ?? 0.3)))));
+        }
         const endPos = new THREE.Vector3(target.pos.x, target.pos.y + 1.3, target.pos.z);
 
         spawnTracer(eye, endPos, hasAimbot ? 0xff5555 : 0xffdf66);
@@ -3730,8 +3803,8 @@ function drawRadar() {
   // Active M18 Red Smoke clouds on radar
   for (const s of activeSmokes) {
     const [sx, sy] = worldToRadar(s.pos.x, s.pos.z);
-    ctx.fillStyle = 'rgba(205, 85, 82, 0.55)';
-    ctx.strokeStyle = 'rgba(255, 160, 155, 0.7)';
+    ctx.fillStyle = 'rgba(215, 222, 228, 0.58)';
+    ctx.strokeStyle = 'rgba(245, 208, 27, 0.78)';
     ctx.lineWidth = 1.2;
     ctx.beginPath();
     ctx.arc(sx, sy, s.radius * zoom, 0, Math.PI * 2);
