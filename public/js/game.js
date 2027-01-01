@@ -949,14 +949,14 @@ function spawnFirePool(pos, ownerId, ownerName, ownerTeam) {
   group.position.set(pos.x, baseY, pos.z);
 
   const scorch = new THREE.Mesh(
-    new THREE.CircleGeometry(3.8, 22),
+    new THREE.CircleGeometry(5.3, 24),
     new THREE.MeshBasicMaterial({ color: 0x24160e, transparent: true, opacity: 0.72, depthWrite: false })
   );
   scorch.rotation.x = -Math.PI / 2;
   group.add(scorch);
 
   const glowRing = new THREE.Mesh(
-    new THREE.RingGeometry(2.6, 3.8, 24),
+    new THREE.RingGeometry(3.7, 5.3, 28),
     new THREE.MeshBasicMaterial({ color: 0xff621a, transparent: true, opacity: 0.38, side: THREE.DoubleSide, depthWrite: false })
   );
   glowRing.rotation.x = -Math.PI / 2;
@@ -965,12 +965,12 @@ function spawnFirePool(pos, ownerId, ownerName, ownerTeam) {
 
   const flames = [];
   const fCols = [0xff4500, 0xff8c00, 0xffd02b, 0xff2a00];
-  for (let i = 0; i < 14; i++) {
-    const a = (i / 14) * Math.PI * 2 + (i % 3) * 0.25;
-    const rad = i < 4 ? 0.65 : (i < 9 ? 1.85 : 2.95);
-    const h = 1.0 + (i % 4) * 0.32;
+  for (let i = 0; i < 18; i++) {
+    const a = (i / 18) * Math.PI * 2 + (i % 3) * 0.25;
+    const rad = i < 5 ? 0.95 : (i < 11 ? 2.65 : 4.25);
+    const h = 1.1 + (i % 4) * 0.34;
     const cone = new THREE.Mesh(
-      new THREE.ConeGeometry(0.42 + (i % 3) * 0.14, h, 6),
+      new THREE.ConeGeometry(0.5 + (i % 3) * 0.16, h, 6),
       new THREE.MeshBasicMaterial({ color: fCols[i % fCols.length], transparent: true, opacity: 0.85, depthWrite: false })
     );
     cone.position.set(Math.cos(a) * rad, h / 2, Math.sin(a) * rad);
@@ -978,15 +978,15 @@ function spawnFirePool(pos, ownerId, ownerName, ownerTeam) {
     flames.push({ mesh: cone, baseH: h, phase: i * 1.1 });
   }
 
-  const light = new THREE.PointLight(0xff7722, 6.5, 16);
-  light.position.set(0, 1.35, 0);
+  const light = new THREE.PointLight(0xff7722, 7.5, 20);
+  light.position.set(0, 1.45, 0);
   group.add(light);
 
   scene.add(group);
   activeFires.push({
     group, flames, light, scorch, glowRing,
     pos: group.position.clone(),
-    radius: 3.9,
+    radius: 5.4,
     age: 0,
     life: 7.5,
     tickAccum: 0,
@@ -1041,7 +1041,7 @@ function spawnSmokeCloud(pos) {
   // Smoke extinguishes any nearby pyro fire pools!
   for (let i = activeFires.length - 1; i >= 0; i--) {
     const f = activeFires[i];
-    if (Math.hypot(f.pos.x - pos.x, f.pos.z - pos.z) < 5.5) {
+    if (Math.hypot(f.pos.x - pos.x, f.pos.z - pos.z) < 7.2) {
       scene.remove(f.group);
       f.flames.forEach(fl => { fl.mesh.geometry.dispose(); fl.mesh.material.dispose(); });
       activeFires.splice(i, 1);
@@ -1052,7 +1052,7 @@ function spawnSmokeCloud(pos) {
   group.position.set(pos.x, Math.max(0.2, pos.y), pos.z);
   const palette = [0xc94f4d, 0xa84746, 0x996b6b, 0xd46a66];
   const puffs = [];
-  for (let i = 0; i < 16; i++) {
+  for (let i = 0; i < 18; i++) {
     const mat = new THREE.MeshStandardMaterial({
       color: palette[i % palette.length],
       roughness: 1.0,
@@ -1060,17 +1060,17 @@ function spawnSmokeCloud(pos) {
       opacity: 0,
       depthWrite: false
     });
-    const rad = 1.45 + (i % 4) * 0.48;
+    const rad = 1.9 + (i % 4) * 0.58;
     const mesh = new THREE.Mesh(new THREE.IcosahedronGeometry(rad, 1), mat);
-    const a = (i / 16) * Math.PI * 2;
-    const spread = i < 4 ? 0.5 : (i < 10 ? 1.85 : 2.9);
-    const by = i < 6 ? 1.3 + (i % 3) * 0.7 : 0.7 + (i % 4) * 0.6;
+    const a = (i / 18) * Math.PI * 2;
+    const spread = i < 4 ? 0.7 : (i < 11 ? 2.55 : 4.05);
+    const by = i < 6 ? 1.5 + (i % 3) * 0.8 : 0.85 + (i % 4) * 0.65;
     mesh.position.set(Math.cos(a) * spread, by, Math.sin(a) * spread);
     group.add(mesh);
     puffs.push({ mesh, baseY: by, phase: i * 0.9, baseScale: 1 });
   }
   scene.add(group);
-  activeSmokes.push({ group, puffs, pos: group.position.clone(), radius: 4.3, age: 0, life: 14.0 });
+  activeSmokes.push({ group, puffs, pos: group.position.clone(), radius: 5.8, age: 0, life: 14.0 });
 }
 
 function isBlockedBySmoke(a, b) {
