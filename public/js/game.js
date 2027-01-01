@@ -114,6 +114,7 @@ let adsBlend = 0;
 let walkBob = 0;
 let drawAnim = 1;
 let slashAnim = 0;
+let inspectAnim = 0;
 let reloadSfxStage = 0;
 let animClock = 0;
 let swayX = 0;
@@ -1441,6 +1442,7 @@ function updateGrenades(dt) {
 
 function fireWeapon() {
   if (!player.alive || player.banned || player.fireCd > 0 || player.reloading > 0) return;
+  inspectAnim = 0;
   const w = WEAPONS[player.weapon];
 
   // Throw M67 HE, M-84 Flashbang, M18 Smoke Red, or Pyro Grenade!
@@ -1638,6 +1640,7 @@ function startReload() {
   if (player.ammo[w.id] >= w.mag || player.reserve[w.id] <= 0) return;
   isScoped = false;
   isAds = false;
+  inspectAnim = 0;
   $('awp-scope').classList.add('hidden');
   player.reloading = w.reload;
   reloadSfxStage = 0;
@@ -2303,9 +2306,11 @@ gameCanvas.addEventListener('mousedown', (e) => {
     mouseDown = true;
     fireWeapon();
   } else if (e.button === 2 && player.weapon === 'awp' && player.alive) {
+    inspectAnim = 0;
     isScoped = !isScoped;
     $('awp-scope').classList.toggle('hidden', !isScoped);
   } else if (e.button === 2 && player.weapon === 'lh1' && player.alive && player.reloading <= 0) {
+    inspectAnim = 0;
     isAds = !isAds;
   }
 });
@@ -2470,6 +2475,8 @@ window.addEventListener('keydown', (e) => {
     }
   } else if (e.code === binds.reload) {
     startReload();
+  } else if (e.code === 'KeyF' && player.alive && !player.banned && player.reloading <= 0 && !isScoped && !isAds) {
+    inspectAnim = 0.001;
   } else if (e.key === '1') equipPrimary();
   else if (e.key === '2') equipSecondary();
   else if (e.key === '3') switchWeapon('knife');
@@ -2549,6 +2556,7 @@ function switchWeapon(wId) {
   player.reloading = 0;
   drawAnim = 0;
   slashAnim = 0;
+  inspectAnim = 0;
   reloadSfxStage = 0;
   updateViewmodelMesh(wId);
   document.querySelectorAll('.wpn-slot').forEach(el => {
@@ -4091,6 +4099,14 @@ function updatePlayer(dt) {
     slashAnim += dt * 4.4;
     if (slashAnim >= 1) slashAnim = 0;
   }
+  if (inspectAnim > 0) {
+    if (player.reloading > 0 || isScoped || isAds || !player.alive) {
+      inspectAnim = 0;
+    } else {
+      inspectAnim += dt / 3.4;
+      if (inspectAnim >= 1) inspectAnim = 0;
+    }
+  }
 
   let reloadP = 0;
   const curW = WEAPONS[player.weapon];
@@ -4111,6 +4127,7 @@ function updatePlayer(dt) {
     kick: player.vmKick * (1 - adsBlend * 0.5),
     drawP: drawAnim,
     slashP: slashAnim,
+    inspectP: inspectAnim,
     swayX: swayX * swayScale,
     swayY: swayY * swayScale,
     turnRoll: turnRoll * swayScale,

@@ -1830,7 +1830,7 @@ export function createViewmodels(THREE) {
     },
     // Procedural reload, recoil blowback, draw, knife slash, walk & turn sway animation!
     animate({
-      reloadP = 0, isReloading = false, kick = 0, drawP = 1, slashP = 0,
+      reloadP = 0, isReloading = false, kick = 0, drawP = 1, slashP = 0, inspectP = 0,
       swayX = 0, swayY = 0, turnRoll = 0, strafeTilt = 0, landDip = 0, breath = 0
     }) {
       const wMesh = weapons[activeId];
@@ -1968,6 +1968,56 @@ export function createViewmodels(THREE) {
         }
       } else if (activeId !== 'knife') {
         lHandGroup.position.set(baseLPos.x, baseLPos.y, baseLPos.z);
+      }
+
+      // CS-style Weapon Inspect choreography ([F] key) — guns, bat-wing dagger & grenades!
+      if (!isReloading && inspectP > 0 && slashP === 0) {
+        const smooth = (t) => t * t * (3 - 2 * t);
+        if (activeId === 'knife') {
+          // Raise dagger & gracefully twirl to showcase bat-wing guard, emerald fuller & jade grip
+          const env = inspectP < 0.16 ? smooth(inspectP / 0.16) : (inspectP > 0.84 ? smooth((1 - inspectP) / 0.16) : 1);
+          rotX += env * 0.24;
+          rotY += env * 0.45 + Math.sin(inspectP * Math.PI * 2) * 0.95 * env;
+          rotZ += env * 0.38 + Math.sin(inspectP * Math.PI * 4) * 0.12 * env;
+          posOffsetX -= env * 0.12;
+          posOffsetY += env * 0.085;
+        } else if (activeId === 'he' || activeId === 'flash' || activeId === 'smoke' || activeId === 'pyro') {
+          // Lift grenade & roll left/right to admire medallion tag & inner core
+          const env = inspectP < 0.18 ? smooth(inspectP / 0.18) : (inspectP > 0.82 ? smooth((1 - inspectP) / 0.18) : 1);
+          rotX += env * 0.22;
+          rotY += Math.sin(inspectP * Math.PI * 2) * 1.15 * env;
+          rotZ += Math.cos(inspectP * Math.PI * 2) * 0.22 * env;
+          posOffsetX -= env * 0.11;
+          posOffsetY += env * 0.06;
+        } else {
+          // Two-sided rifle/SMG/pistol showcase: left flank decal -> flip right flank bolt/port -> return
+          let side = 0;
+          let lift = 0;
+          if (inspectP < 0.18) {
+            const t = smooth(inspectP / 0.18);
+            side = t;
+            lift = t;
+          } else if (inspectP < 0.44) {
+            side = 1 + Math.sin(((inspectP - 0.18) / 0.26) * Math.PI) * 0.08;
+            lift = 1;
+          } else if (inspectP < 0.64) {
+            const t = smooth((inspectP - 0.44) / 0.20);
+            side = 1 - t * 2.0;
+            lift = 1;
+          } else if (inspectP < 0.82) {
+            side = -1 - Math.sin(((inspectP - 0.64) / 0.18) * Math.PI) * 0.06;
+            lift = 1;
+          } else {
+            const t = smooth((inspectP - 0.82) / 0.18);
+            side = -1 * (1 - t);
+            lift = 1 - t;
+          }
+          rotY += side * 0.82;
+          rotZ += side * 0.32;
+          rotX += lift * 0.16;
+          posOffsetX -= lift * 0.085;
+          posOffsetY += lift * 0.055;
+        }
       }
 
       root.rotation.set(rotX, rotY, rotZ);
