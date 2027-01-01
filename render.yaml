@@ -2,6 +2,7 @@ services:
   - type: web
     name: banhammer-04
     runtime: node
+    region: frankfurt
     plan: free
     buildCommand: ""
     startCommand: node server.js
