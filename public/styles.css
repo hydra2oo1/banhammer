@@ -1137,6 +1137,21 @@ html, body {
 .cheat-btn.on { background: #1c7c2c; color: #fff; border-color: #7dff9b; }
 .cheat-btn.off { background: #3b3b3b; color: #eee; border-color: #888; }
 
+.undo-btn {
+  margin-left: auto;
+  background: #5a2a12;
+  color: #ffd27a;
+  border-color: #c98632;
+}
+.undo-btn:hover:not(:disabled) {
+  background: #7c3b19;
+  color: #fff;
+}
+.undo-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
 .dl-bar {
   height: 6px;
   background: #222;

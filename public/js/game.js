@@ -570,17 +570,91 @@ function setBrowserTab(tab) {
   $('tab-buy').classList.toggle('active', tab === 'buy');
   $('cheat-grid').classList.toggle('hidden', tab !== 'cheats');
   $('buy-grid').classList.toggle('hidden', tab !== 'buy');
+  if ($('btn-undo-buy')) $('btn-undo-buy').classList.toggle('hidden', tab !== 'buy');
   if (tab === 'cheats') renderCheatBrowser();
   else renderBuyMenu();
 }
 
 const PRIMARY_WEAPONS = ['ak47', 'awp', 'm11', 'shotgun'];
+let buyHistory = [];
+
+function canUndoPurchase(entry) {
+  if (!entry) return false;
+  if (entry.type === 'weapon') {
+    const w = WEAPONS[entry.id];
+    return player.ownedWeapons.has(entry.id) &&
+      player.ammo[entry.id] === w.mag &&
+      player.reserve[entry.id] === w.reserve;
+  }
+  if (entry.type === 'grenade') {
+    return player.ownedWeapons.has(entry.id) && (player.ammo[entry.id] || 0) > 0;
+  }
+  if (entry.id === 'armor') {
+    return player.armor >= 100;
+  }
+  if (entry.id === 'defusekit') {
+    return player.hasDefuseKit;
+  }
+  return false;
+}
+
+function getLastUndoable() {
+  for (let i = buyHistory.length - 1; i >= 0; i--) {
+    if (canUndoPurchase(buyHistory[i])) return buyHistory[i];
+  }
+  return null;
+}
+
+function updateUndoButton() {
+  const btn = $('btn-undo-buy');
+  if (!btn) return;
+  const last = getLastUndoable();
+  if (last) {
+    btn.disabled = false;
+    btn.textContent = `↩ UNDO ${last.name} (+$${last.price})`;
+  } else {
+    btn.disabled = true;
+    btn.textContent = '↩ UNDO';
+  }
+}
+
+function undoLastBuy() {
+  while (buyHistory.length > 0) {
+    const entry = buyHistory.pop();
+    if (!canUndoPurchase(entry)) continue;
+
+    player.money += entry.price;
+    sound.playToggle(false);
+
+    if (entry.type === 'weapon') {
+      player.ownedWeapons.delete(entry.id);
+      if (player.weapon === entry.id) switchWeapon('deagle');
+    } else if (entry.type === 'grenade') {
+      player.ammo[entry.id] = 0;
+      player.ownedWeapons.delete(entry.id);
+      if (player.weapon === entry.id) {
+        const ownedPrimary = PRIMARY_WEAPONS.find(id => player.ownedWeapons.has(id));
+        switchWeapon(ownedPrimary || 'deagle');
+      }
+    } else if (entry.id === 'armor') {
+      player.armor = entry.prevArmor ?? 0;
+    } else if (entry.id === 'defusekit') {
+      player.hasDefuseKit = false;
+    }
+
+    addChat('SYS', `[REFUND] Undid ${entry.name} (+$${entry.price}) — Balance: $${player.money}`, 'SYS');
+    renderBuyMenu();
+    return;
+  }
+  updateUndoButton();
+}
 
 function renderBuyMenu() {
   const grid = $('buy-grid');
   grid.innerHTML = '';
   $('browser-money').textContent = `$${player.money}`;
   const ownedPrimary = PRIMARY_WEAPONS.find((id) => player.ownedWeapons.has(id)) || null;
+  updateUndoButton();
 
   for (const item of SHOP_ITEMS) {
     if (item.id === 'defusekit' && player.team !== 'CT') continue;
@@ -623,6 +697,7 @@ function renderBuyMenu() {
       if (!canAfford) return;
       player.money -= item.price;
       sound.playToggle(true);
+      const prevArmor = player.armor;
       if (item.type === 'weapon') {
         player.ownedWeapons.add(item.id);
         player.ammo[item.id] = WEAPONS[item.id].mag;
@@ -640,6 +715,9 @@ function renderBuyMenu() {
       } else if (item.id === 'defusekit') {
         player.hasDefuseKit = true;
         addChat('SYS', `[BUY] Purchased Defuse Kit! (2.5s defuse)`, 'SYS');
+      }
+      if (item.price > 0) {
+        buyHistory.push({ id: item.id, name: item.name, type: item.type, price: item.price, prevArmor });
       }
       renderBuyMenu();
     };
@@ -1520,6 +1598,7 @@ function startNewRound(increment = false) {
   BOMB_EXPLODE_TIME = lobbySettings.bombTimer;
   roundPhase = ROUND_FREEZE_TIME > 0 ? 'freeze' : 'live';
   roundTimer = ROUND_FREEZE_TIME > 0 ? ROUND_FREEZE_TIME : ROUND_LIVE_TIME;
+  buyHistory = [];
   plantProgress = 0;
   defuseProgress = 0;
   botPlantProgress = 0;
@@ -2364,6 +2443,7 @@ function switchWeapon(wId) {
 $('btn-close-browser').onclick = () => { closeOverlays(); requestLock(); };
 $('tab-cheats').onclick = () => setBrowserTab('cheats');
 $('tab-buy').onclick = () => setBrowserTab('buy');
+$('btn-undo-buy').onclick = () => undoLastBuy();
 $('btn-vote-ban').onclick = () => castVote('BAN');
 $('btn-vote-inno').onclick = () => castVote('INNOCENT');
 $('btn-death-accuse').onclick = () => {
@@ -2653,6 +2733,7 @@ function launchMatch(settings = lobbySettings, roster = []) {
   player.armor = 0;
   player.hasDefuseKit = false;
   player.money = lobbySettings.startingMoney;
+  buyHistory = [];
   player.ownedWeapons = new Set(['deagle', 'knife']);
   player.weapon = 'deagle';
   player.downloadedCheats.clear();
