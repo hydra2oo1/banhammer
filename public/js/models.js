@@ -2881,6 +2881,36 @@ export function createCharacterMesh(THREE, team, variant = null) {
   const legRObj = makeLeg(0.145, true);
   hips.add(legLObj.hip, legRObj.hip);
 
+  // Crisp inverted-hull silhouette outline (team-colored, depth-tested — never visible through walls!)
+  const outlineColor = isCT ? 0x4cb8ff : 0xff5544;
+  const outlineMat = new THREE.MeshBasicMaterial({ color: outlineColor, side: THREE.BackSide });
+  const skipOutline = new Set([gun, bombPack]);
+  const outlineTargets = [];
+  group.traverse((obj) => {
+    if (!obj.isMesh || !obj.visible || obj.material === lensGlass) return;
+    // Skip gun & bomb pack hierarchies
+    let p = obj;
+    while (p) {
+      if (skipOutline.has(p)) return;
+      p = p.parent;
+    }
+    // Keep outlines on major body silhouette pieces only (skip tiny eyes/straps/buckles)
+    if (!obj.geometry.boundingSphere) obj.geometry.computeBoundingSphere();
+    const r = obj.geometry.boundingSphere ? obj.geometry.boundingSphere.radius : 0;
+    if (r < 0.09) return;
+    outlineTargets.push({ mesh: obj, r });
+  });
+  for (const { mesh, r } of outlineTargets) {
+    // Normalize hull thickness (~0.022m) across torso, limbs & head!
+    const s = Math.max(1.035, Math.min(1.13, 1 + 0.022 / Math.max(0.14, r)));
+    const hull = new THREE.Mesh(mesh.geometry, outlineMat);
+    hull.scale.setScalar(s);
+    hull.castShadow = false;
+    hull.receiveShadow = false;
+    hull.userData.isOutline = true;
+    mesh.add(hull);
+  }
+
   return {
     group,
     hips,
