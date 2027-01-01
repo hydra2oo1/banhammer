@@ -406,80 +406,281 @@ export function createViewmodels(THREE) {
   };
 }
 
-export function createCharacterMesh(THREE, team) {
+let ctVariantCounter = 0;
+let tVariantCounter = 0;
+
+function makeCamoTexture(THREE, base, colors) {
+  const c = document.createElement('canvas');
+  c.width = 64; c.height = 64;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = base;
+  ctx.fillRect(0, 0, 64, 64);
+  const spots = [
+    [12, 10, 16, 10], [42, 16, 18, 11], [22, 34, 20, 12], [50, 44, 16, 10],
+    [8, 52, 18, 10], [32, 54, 14, 9], [54, 8, 12, 9], [6, 28, 14, 10], [38, 30, 14, 9]
+  ];
+  spots.forEach(([x, y, w, h], i) => {
+    ctx.fillStyle = colors[i % colors.length];
+    ctx.beginPath();
+    ctx.ellipse(x, y, w * 0.65, h * 0.6, 0.45, 0, Math.PI * 2);
+    ctx.fill();
+  });
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function makeDesertCamoTexture(THREE) {
+  return makeCamoTexture(THREE, '#c4ae86', ['#6b5538', '#4a3c2a', '#8d7550', '#52432e']);
+}
+
+function buildM4Prop(THREE) {
+  const g = new THREE.Group();
+  const black = new THREE.MeshStandardMaterial({ color: 0x1a1d21, roughness: 0.42, metalness: 0.78 });
+  const gunM = new THREE.MeshStandardMaterial({ color: 0x2a2f36, roughness: 0.36, metalness: 0.84 });
+  const rec = new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.088, 0.28), gunM);
+  const carry = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.036, 0.16), black);
+  carry.position.set(0, 0.062, 0.01);
+  const stock = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.095, 0.22), black);
+  stock.position.set(0, -0.012, 0.24);
+  const hand = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.24, 8), black);
+  hand.rotation.x = Math.PI / 2;
+  hand.position.set(0, 0.008, -0.24);
+  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.015, 0.28, 8), black);
+  barrel.rotation.x = Math.PI / 2;
+  barrel.position.set(0, 0.014, -0.46);
+  const fsight = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.06, 0.025), black);
+  fsight.position.set(0, 0.045, -0.38);
+  const mag = new THREE.Mesh(new THREE.BoxGeometry(0.038, 0.15, 0.066), black);
+  mag.position.set(0, -0.09, -0.08);
+  mag.rotation.x = -0.18;
+  g.add(rec, carry, stock, hand, barrel, fsight, mag);
+  return g;
+}
+
+export function createCharacterMesh(THREE, team, variant = null) {
   const isCT = team === 'CT';
   const group = new THREE.Group();
 
-  const uniformMat = new THREE.MeshStandardMaterial({ color: isCT ? 0x2f537f : 0x9e6e36, roughness: 0.85 });
-  const vestMat = new THREE.MeshStandardMaterial({ color: isCT ? 0x202b36 : 0x3b3528, roughness: 0.8 });
-  const pantMat = new THREE.MeshStandardMaterial({ color: isCT ? 0x243347 : 0x4b4232, roughness: 0.9 });
-  const bootMat = new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.7 });
-  const skinMat = new THREE.MeshStandardMaterial({ color: 0xe0b692, roughness: 0.75 });
-  const accentMat = new THREE.MeshStandardMaterial({ color: isCT ? 0x4aa3ff : 0xc22b22, roughness: 0.6 });
+  // 4 iconic CS 1.6 CT factions & 4 iconic CS 1.6 T factions matching both reference images!
+  const ctFactions = [
+    { name: 'SAS',  uniform: 0x262c34, pant: 0x21262d, vest: 0x16191e, pouch: 0x1d2128, helm: 0x1d2228, camo: false, gasMask: true,  groinPad: false, bareArms: false, hasVest: true, hasHolster: true, skin: 0xe0b692, boot: 0x141618 },
+    { name: 'GSG9', uniform: 0x2c487d, pant: 0x253e6d, vest: 0x171a1f, pouch: 0x22262d, helm: 0xc2ab82, camo: true,  gasMask: false, groinPad: true,  bareArms: false, hasVest: true, hasHolster: true, skin: 0xe0b692, boot: 0x141618 },
+    { name: 'GIGN', uniform: 0x2c456e, pant: 0x253b5e, vest: 0x252a30, pouch: 0x323840, helm: 0x181b1f, camo: false, gasMask: false, groinPad: false, bareArms: false, hasVest: true, hasHolster: true, skin: 0xe0b692, boot: 0x141618 },
+    { name: 'SEAL', uniform: 0x3a472e, pant: 0x313c27, vest: 0x191c18, pouch: 0x252924, helm: 0x242820, camo: false, gasMask: false, groinPad: false, bareArms: false, hasVest: true, hasHolster: true, skin: 0xb6825c, boot: 0x141618 }
+  ];
+  const tFactions = [
+    { name: 'PHOENIX',  uniform: 0x1c284a, pant: 0xc6c9cc, pantCamo: 'urban',    topCamo: null,   vest: 0x16181c, pouch: 0x25282e, groinPad: false, bareArms: true,  hasVest: true,  hasHolster: true,  skin: 0xd9a882, boot: 0x141618 },
+    { name: 'LEET',     uniform: 0x4b5c2a, pant: 0x7c6030, pantCamo: null,       topCamo: null,   vest: 0x3f4e22, pouch: 0x35401d, groinPad: false, bareArms: false, hasVest: false, hasHolster: true,  skin: 0xc99660, boot: 0x45301a },
+    { name: 'GUERILLA', uniform: 0x494d28, pant: 0x766232, pantCamo: 'woodland', topCamo: null,   vest: 0x1a1c16, pouch: 0x2b2e22, groinPad: false, bareArms: true,  hasVest: true,  hasHolster: false, skin: 0xdba57e, boot: 0x141618 },
+    { name: 'ARCTIC',   uniform: 0xd8dcde, pant: 0xd8dcde, pantCamo: 'snow',     topCamo: 'snow', vest: 0x2c3034, pouch: 0x3c4146, groinPad: false, bareArms: false, hasVest: true,  hasHolster: false, skin: 0xe0b692, boot: 0x141618 }
+  ];
+  const facList = isCT ? ctFactions : tFactions;
+  const fIdx = (variant !== null ? variant : (isCT ? ctVariantCounter++ : tVariantCounter++)) % facList.length;
+  const fac = facList[fIdx];
 
-  // Pelvis / Hips pivot (lets crouch & stride bounce drive whole body cleanly)
+  const topTex = fac.topCamo === 'snow' ? makeCamoTexture(THREE, '#dfe2e5', ['#8a9096', '#2a2d30', '#b4b8bc']) : null;
+  const pantTex = fac.pantCamo === 'urban'
+    ? makeCamoTexture(THREE, '#cfd2d6', ['#72767c', '#26292d', '#9a9ea4'])
+    : fac.pantCamo === 'woodland'
+      ? makeCamoTexture(THREE, '#7c6838', ['#3b361a', '#4f401f', '#5c5928'])
+      : fac.pantCamo === 'snow'
+        ? makeCamoTexture(THREE, '#dfe2e5', ['#8a9096', '#2a2d30', '#b4b8bc'])
+        : null;
+
+  const uniformMat = new THREE.MeshStandardMaterial({ color: topTex ? 0xffffff : fac.uniform, map: topTex, roughness: 0.85 });
+  const vestMat = new THREE.MeshStandardMaterial({ color: fac.vest, roughness: 0.78, metalness: 0.12 });
+  const pouchMat = new THREE.MeshStandardMaterial({ color: fac.pouch, roughness: 0.75 });
+  const pantMat = new THREE.MeshStandardMaterial({ color: pantTex ? 0xffffff : fac.pant, map: pantTex, roughness: 0.88 });
+  const bootMat = new THREE.MeshStandardMaterial({ color: fac.boot, roughness: 0.65, metalness: 0.12 });
+  const gloveMat = new THREE.MeshStandardMaterial({ color: 0x1b1e22, roughness: 0.75 });
+  const skinMat = new THREE.MeshStandardMaterial({ color: fac.skin, roughness: 0.75 });
+  const balaMat = new THREE.MeshStandardMaterial({ color: 0x16181b, roughness: 0.9 });
+  const lensGlass = new THREE.MeshPhysicalMaterial({ color: 0x16222c, roughness: 0.08, metalness: 0.6, clearcoat: 1.0 });
+  const rimMat = new THREE.MeshStandardMaterial({ color: 0x3a4048, roughness: 0.35, metalness: 0.8 });
+
+  // Pelvis / Hips pivot
   const hips = new THREE.Group();
-  hips.position.y = 0.74;
+  hips.position.y = 0.76;
   group.add(hips);
 
-  const belt = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.1, 0.34), bootMat);
-  hips.add(belt);
+  const belt = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.09, 0.33), bootMat);
+  const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.075, 0.05), rimMat);
+  buckle.position.set(0, 0, -0.17);
+  hips.add(belt, buckle);
+
+  if (isCT && fac.groinPad) {
+    const pad = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.24, 0.08), vestMat);
+    pad.position.set(0, -0.12, -0.17);
+    hips.add(pad);
+  }
 
   // Upper body pivot (independent turn twist, strafe lean & forward run tilt!)
   const upperBody = new THREE.Group();
   upperBody.position.y = 0.04;
   hips.add(upperBody);
 
-  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.66, 0.3), uniformMat);
-  torso.position.y = 0.33;
+  // Tapered athletic torso & heavy modular tactical vest
+  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.64, 0.28), uniformMat);
+  torso.position.y = 0.32;
   torso.castShadow = true;
 
-  const vest = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.54, 0.36), vestMat);
-  vest.position.y = 0.34;
+  const vest = new THREE.Mesh(new THREE.BoxGeometry(0.59, 0.52, 0.34), vestMat);
+  vest.position.y = 0.33;
   vest.castShadow = true;
+  vest.visible = fac.hasVest;
 
-  const pouch1 = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 0.08), accentMat);
-  pouch1.position.set(-0.14, 0.2, -0.2);
-  const pouch2 = pouch1.clone();
-  pouch2.position.x = 0.14;
+  const vestBack = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.44, 0.08), pouchMat);
+  vestBack.position.set(0, 0.35, 0.19);
+  vestBack.visible = fac.hasVest;
 
-  const shL = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.18, 0.28), uniformMat);
-  shL.position.set(-0.37, 0.56, 0);
+  // Chest MOLLE magazine pouches (3 across front when wearing vest!)
+  if (fac.hasVest) {
+    for (const px of [-0.16, 0, 0.16]) {
+      const p = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.17, 0.07), pouchMat);
+      p.position.set(px, 0.21, -0.19);
+      upperBody.add(p);
+    }
+  }
+  // Diagonal shoulder straps (when wearing vest)
+  const strapL = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.22, 0.36), bootMat);
+  strapL.position.set(-0.18, 0.56, 0);
+  strapL.visible = fac.hasVest;
+  const strapR = strapL.clone();
+  strapR.position.x = 0.18;
+  strapR.visible = fac.hasVest;
+  // High collar (tactical vests & Arctic hoodie)
+  const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 0.12, 10), isCT ? balaMat : uniformMat);
+  collar.position.y = 0.66;
+
+  // Rounded tactical shoulder pauldrons
+  const shL = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.17, 0.24), uniformMat);
+  shL.position.set(-0.34, 0.54, -0.02);
   const shR = shL.clone();
-  shR.position.x = 0.37;
+  shR.position.x = 0.34;
 
-  const armL = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.52, 0.16), uniformMat);
-  armL.position.set(-0.35, 0.38, -0.18);
-  armL.rotation.x = Math.PI / 2.6;
-  armL.rotation.z = -0.25;
+  // Sculpted two-segment arms (bare forearms on Phoenix & Guerilla!) + gloved hands
+  const armMat = fac.bareArms ? skinMat : uniformMat;
+  const sleeveMatArm = (fac.name === 'PHOENIX') ? uniformMat : armMat;
+  const armL = new THREE.Group();
+  armL.position.set(-0.32, 0.48, -0.02);
+  const uArmL = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.28, 0.15), sleeveMatArm);
+  uArmL.position.set(0, -0.1, -0.12);
+  uArmL.rotation.x = 0.9;
+  const fArmL = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.28, 0.13), armMat);
+  fArmL.position.set(0.15, -0.12, -0.34);
+  fArmL.rotation.set(1.45, 0, -0.58);
+  const gHandL = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.09, 0.11), gloveMat);
+  gHandL.position.set(0.24, -0.12, -0.46);
+  armL.add(uArmL, fArmL, gHandL);
 
-  const armR = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.52, 0.16), uniformMat);
-  armR.position.set(0.35, 0.38, -0.16);
-  armR.rotation.x = Math.PI / 2.3;
-  armR.rotation.z = 0.1;
+  const armR = new THREE.Group();
+  armR.position.set(0.32, 0.48, -0.02);
+  const uArmR = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.28, 0.15), sleeveMatArm);
+  uArmR.position.set(0, -0.1, -0.1);
+  uArmR.rotation.x = 0.85;
+  const fArmR = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.26, 0.13), armMat);
+  fArmR.position.set(-0.04, -0.12, -0.26);
+  fArmR.rotation.set(1.48, 0, 0.16);
+  const gHandR = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.09, 0.11), gloveMat);
+  gHandR.position.set(-0.06, -0.13, -0.36);
+  armR.add(uArmR, fArmR, gHandR);
 
+  // Head with authentic CS 1.6 CT faction headgear!
   const head = new THREE.Group();
-  head.position.y = 0.9;
-  const skull = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.38, 0.36), skinMat);
-  skull.castShadow = true;
-  head.add(skull);
+  head.position.y = 0.88;
 
   if (isCT) {
-    const mask = new THREE.Mesh(new THREE.BoxGeometry(0.37, 0.18, 0.37), vestMat);
-    mask.position.y = -0.09;
-    const helmet = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.22, 0.42), vestMat);
-    helmet.position.y = 0.12;
-    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.1, 0.08), new THREE.MeshBasicMaterial({ color: 0x162b40 }));
-    visor.position.set(0, 0.04, -0.18);
-    head.add(mask, helmet, visor);
+    const cranium = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.36, 0.34), balaMat);
+    cranium.castShadow = true;
+    head.add(cranium);
+
+    if (fac.gasMask) {
+      // Iconic SAS twin-round gas mask + snout + side filter canister!
+      const hood = new THREE.Mesh(new THREE.BoxGeometry(0.37, 0.24, 0.37), uniformMat);
+      hood.position.set(0, 0.08, 0.02);
+      const lensGeo = new THREE.CylinderGeometry(0.068, 0.068, 0.04, 14);
+      const rimGeo = new THREE.TorusGeometry(0.068, 0.012, 6, 14);
+      for (const lx of [-0.085, 0.085]) {
+        const l = new THREE.Mesh(lensGeo, lensGlass);
+        l.rotation.x = Math.PI / 2;
+        l.position.set(lx, 0.03, -0.175);
+        const r = new THREE.Mesh(rimGeo, rimMat);
+        r.position.set(lx, 0.03, -0.195);
+        head.add(l, r);
+      }
+      const snout = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.072, 0.11, 10), balaMat);
+      snout.rotation.x = Math.PI / 2;
+      snout.position.set(0, -0.075, -0.2);
+      const canister = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.052, 0.09, 10), rimMat);
+      canister.rotation.z = Math.PI / 2;
+      canister.position.set(-0.14, -0.09, -0.16);
+      head.add(hood, snout, canister);
+    } else {
+      // Visible eye-strip skin inside balaclava cutout (GSG-9, GIGN, SEAL)
+      const eyes = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.085, 0.04), skinMat);
+      eyes.position.set(0, 0.035, -0.162);
+      const brow = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.024, 0.05), balaMat);
+      brow.position.set(0, 0.068, -0.168);
+      head.add(eyes, brow);
+
+      if (fac.name === 'GSG9') {
+        const camoMat = new THREE.MeshStandardMaterial({ map: makeDesertCamoTexture(THREE), roughness: 0.72 });
+        const helmet = new THREE.Mesh(new THREE.BoxGeometry(0.41, 0.21, 0.4), camoMat);
+        helmet.position.set(0, 0.125, 0.01);
+        const goggleStrap = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.07, 0.41), bootMat);
+        goggleStrap.position.set(0, 0.09, 0.0);
+        const goggles = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.09, 0.08), lensGlass);
+        goggles.position.set(0, 0.095, -0.195);
+        head.add(helmet, goggleStrap, goggles);
+      } else if (fac.name === 'SEAL') {
+        const helmMat = new THREE.MeshStandardMaterial({ color: fac.helm, roughness: 0.7 });
+        const helmet = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.22, 0.42), helmMat);
+        helmet.position.set(0, 0.12, 0.01);
+        const nvgMount = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.06, 0.06), bootMat);
+        nvgMount.position.set(0, 0.14, -0.21);
+        head.add(helmet, nvgMount);
+      }
+      // GIGN wears the clean iconic tight black balaclava!
+    }
   } else {
-    const wrap = new THREE.Mesh(new THREE.BoxGeometry(0.37, 0.14, 0.37), vestMat);
-    wrap.position.y = -0.11;
-    const bandana = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.13, 0.4), accentMat);
-    bandana.position.y = 0.13;
-    const shades = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.075, 0.06), bootMat);
-    shades.position.set(0, 0.04, -0.18);
-    head.add(wrap, bandana, shades);
+    // 4 iconic CS 1.6 Terrorist headgears matching the uploaded reference lineup!
+    if (fac.name === 'PHOENIX' || fac.name === 'ARCTIC') {
+      const cranium = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.36, 0.34), balaMat);
+      cranium.castShadow = true;
+      const eyes = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.085, 0.04), skinMat);
+      eyes.position.set(0, 0.035, -0.162);
+      const brow = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.024, 0.05), balaMat);
+      brow.position.set(0, 0.068, -0.168);
+      head.add(cranium, eyes, brow);
+      if (fac.name === 'ARCTIC') {
+        const hoodCollar = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.11, 0.38), uniformMat);
+        hoodCollar.position.set(0, -0.15, 0.04);
+        head.add(hoodCollar);
+      }
+    } else if (fac.name === 'LEET') {
+      const hairMat = new THREE.MeshStandardMaterial({ color: 0x241d15, roughness: 0.9 });
+      const skull = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.36, 0.34), skinMat);
+      skull.castShadow = true;
+      const hair = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.12, 0.36), hairMat);
+      hair.position.set(0, 0.16, 0.01);
+      const shades = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.075, 0.06), bootMat);
+      shades.position.set(0, 0.04, -0.165);
+      head.add(skull, hair, shades);
+    } else {
+      // GUERILLA: dark hair + iconic red bandana + jawline stubble!
+      const hairMat = new THREE.MeshStandardMaterial({ color: 0x221b14, roughness: 0.9 });
+      const redMat = new THREE.MeshStandardMaterial({ color: 0xc42820, roughness: 0.78 });
+      const skull = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.36, 0.34), skinMat);
+      skull.castShadow = true;
+      const hair = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.1, 0.36), hairMat);
+      hair.position.set(0, 0.16, 0.01);
+      const bandana = new THREE.Mesh(new THREE.BoxGeometry(0.37, 0.095, 0.37), redMat);
+      bandana.position.set(0, 0.1, 0);
+      const stubble = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.11, 0.18), hairMat);
+      stubble.position.set(0, -0.12, -0.09);
+      head.add(skull, hair, bandana, stubble);
+    }
   }
 
   const bombPack = new THREE.Mesh(
@@ -495,34 +696,49 @@ export function createCharacterMesh(THREE, team) {
   bombPack.add(bombLed);
   bombPack.visible = false;
 
-  const gun = buildWeaponProp(THREE, 'ak47');
-  gun.position.set(0.24, 0.38, -0.36);
+  const gun = isCT ? buildM4Prop(THREE) : buildWeaponProp(THREE, 'ak47');
+  gun.position.set(0.22, 0.37, -0.4);
   gun.scale.setScalar(0.95);
 
-  upperBody.add(torso, vest, pouch1, pouch2, shL, shR, armL, armR, head, bombPack, gun);
+  upperBody.add(torso, vest, vestBack, strapL, strapR, collar, shL, shR, armL, armR, head, bombPack, gun);
 
-  // Knee-jointed articulated legs (thigh -> knee pivot -> shin -> boot!)
-  function makeLeg(x) {
+  // Knee-jointed articulated legs with knee pads, thigh holster & tall combat boots!
+  function makeLeg(x, hasHolster) {
     const hip = new THREE.Group();
     hip.position.set(x, -0.02, 0);
-    const thigh = new THREE.Mesh(new THREE.BoxGeometry(0.23, 0.34, 0.23), pantMat);
+    const thigh = new THREE.Mesh(new THREE.BoxGeometry(0.23, 0.35, 0.23), pantMat);
     thigh.position.y = -0.17;
     thigh.castShadow = true;
     hip.add(thigh);
 
+    if (fac.hasHolster && hasHolster) {
+      const hStrap = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.045, 0.25), bootMat);
+      hStrap.position.y = -0.18;
+      const holster = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.19, 0.11), bootMat);
+      holster.position.set(0.14, -0.18, 0.0);
+      const pistolButt = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.07, 0.09), rimMat);
+      pistolButt.position.set(0.14, -0.07, 0.02);
+      hip.add(hStrap, holster, pistolButt);
+    }
+
     const knee = new THREE.Group();
     knee.position.set(0, -0.34, 0);
-    const shin = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.28, 0.21), pantMat);
-    shin.position.y = -0.14;
+    const kneePad = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.13, 0.07), bootMat);
+    kneePad.position.set(0, -0.02, -0.11);
+    const shin = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.25, 0.21), pantMat);
+    shin.position.y = -0.12;
     shin.castShadow = true;
-    const boot = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.15, 0.32), bootMat);
-    boot.position.set(0, -0.31, -0.04);
-    knee.add(shin, boot);
+    // Tall laced combat boot
+    const bootShaft = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.14, 0.23), bootMat);
+    bootShaft.position.set(0, -0.25, -0.01);
+    const bootFoot = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.1, 0.33), bootMat);
+    bootFoot.position.set(0, -0.35, -0.05);
+    knee.add(kneePad, shin, bootShaft, bootFoot);
     hip.add(knee);
     return { hip, knee };
   }
-  const legLObj = makeLeg(-0.15);
-  const legRObj = makeLeg(0.15);
+  const legLObj = makeLeg(-0.145, false);
+  const legRObj = makeLeg(0.145, true);
   hips.add(legLObj.hip, legRObj.hip);
 
   return {
@@ -540,6 +756,7 @@ export function createCharacterMesh(THREE, team) {
     vest,
     gun,
     bombPack,
+    faction: fac.name,
     animState: {
       blend: 0,
       turnTwist: 0,
