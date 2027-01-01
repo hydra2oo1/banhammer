@@ -131,17 +131,17 @@ function updateViewmodelMesh(wpnId) {
 
 // Buyable Weapons & Gear catalog
 const SHOP_ITEMS = [
-  { id: 'ak47',      type: 'weapon', name: 'AK-47 Rifle',     price: 2400, desc: 'Iconic high-damage automatic rifle. 1-tap headshots!' },
-  { id: 'm11',       type: 'weapon', name: 'M11 SMG',         price: 1250, desc: 'Suppressed 1080 RPM SMG. Shreds close-range unarmored, weak vs Kevlar & range! [9]' },
-  { id: 'shotgun',   type: 'weapon', name: 'Double Barrel Shotgun', price: 1600, desc: '8-pellet sawed-off break-action blast. Devastating up close, 2 shells! [0]' },
-  { id: 'awp',       type: 'weapon', name: 'AWP Sniper',      price: 4200, desc: 'Heavy bolt-action sniper. One-shot body kill anywhere.' },
-  { id: 'deagle',    type: 'weapon', name: 'Desert Eagle',    price: 0,    desc: 'Starter heavy pistol. Always free in your inventory.' },
+  { id: 'ak47',      type: 'weapon', name: 'AK-47 Rifle',     price: 2400, desc: 'Iconic high-damage automatic rifle. 1-tap headshots! [1]' },
+  { id: 'm11',       type: 'weapon', name: 'M11 SMG',         price: 1250, desc: 'Suppressed 1080 RPM SMG. Shreds close-range unarmored, weak vs Kevlar & range! [1]' },
+  { id: 'shotgun',   type: 'weapon', name: 'Double Barrel Shotgun', price: 1600, desc: '8-pellet sawed-off break-action blast. Devastating up close, 2 shells! [1]' },
+  { id: 'awp',       type: 'weapon', name: 'AWP Sniper',      price: 4200, desc: 'Heavy bolt-action sniper. One-shot body kill anywhere. [1]' },
+  { id: 'deagle',    type: 'weapon', name: 'Desert Eagle',    price: 0,    desc: 'Starter heavy pistol. Always free in your inventory. [2]' },
   { id: 'armor',     type: 'gear',   name: 'Kevlar + Helmet', price: 800,  desc: '100 Armor. Absorbs 45% of incoming bullet damage.' },
   { id: 'defusekit', type: 'gear',   name: 'Defuse Kit (CT)', price: 400,  desc: 'Cuts C4 defuse time from 4.5s down to 2.5s!' },
-  { id: 'he',        type: 'grenade',name: 'HE Hand Grenade', price: 300,  desc: 'M67 frag grenade. Bounces off walls and explodes for splash damage! [5]' },
-  { id: 'flash',     type: 'grenade',name: 'M-84 Flashbang',  price: 200,  desc: 'Blinds enemies & bots looking at it with a whiteout flash & ring! [6]' },
-  { id: 'smoke',     type: 'grenade',name: 'Smoke Grenade',   price: 300,  desc: 'Thick billowing smoke cloud that blocks vision & bots for 14s! [7]' },
-  { id: 'pyro',      type: 'grenade',name: 'Pyro Grenade',    price: 400,  desc: 'Shatters on impact into a burning fire pool (36 DPS, 7.5s)! [8]' }
+  { id: 'he',        type: 'grenade',name: 'HE Hand Grenade', price: 300,  desc: 'M67 frag grenade. Bounces off walls and explodes for splash damage! [4]' },
+  { id: 'flash',     type: 'grenade',name: 'M-84 Flashbang',  price: 200,  desc: 'Blinds enemies & bots looking at it with a whiteout flash & ring! [4]' },
+  { id: 'smoke',     type: 'grenade',name: 'Smoke Grenade',   price: 300,  desc: 'Thick billowing smoke cloud that blocks vision & bots for 14s! [4]' },
+  { id: 'pyro',      type: 'grenade',name: 'Pyro Grenade',    price: 400,  desc: 'Shatters on impact into a burning fire pool (36 DPS, 7.5s)! [4]' }
 ];
 
 // Tracers routed through pooled VFX manager
@@ -574,10 +574,13 @@ function setBrowserTab(tab) {
   else renderBuyMenu();
 }
 
+const PRIMARY_WEAPONS = ['ak47', 'awp', 'm11', 'shotgun'];
+
 function renderBuyMenu() {
   const grid = $('buy-grid');
   grid.innerHTML = '';
   $('browser-money').textContent = `$${player.money}`;
+  const ownedPrimary = PRIMARY_WEAPONS.find((id) => player.ownedWeapons.has(id)) || null;
 
   for (const item of SHOP_ITEMS) {
     if (item.id === 'defusekit' && player.team !== 'CT') continue;
@@ -585,7 +588,14 @@ function renderBuyMenu() {
                     (item.type === 'grenade' && (player.ammo[item.id] || 0) >= 1) ||
                     (item.id === 'armor' && player.armor >= 100) ||
                     (item.id === 'defusekit' && player.hasDefuseKit);
+    const slotFull = item.type === 'weapon' && item.id !== 'deagle' && !!ownedPrimary && !isOwned;
     const canAfford = player.money >= item.price;
+
+    const btnLabel = isOwned
+      ? '✔ OWNED / EQUIPPED'
+      : (slotFull
+          ? `SLOT FULL (${WEAPONS[ownedPrimary].name})`
+          : (canAfford ? 'BUY — $' + item.price : 'NEED $' + (item.price - player.money)));
 
     const card = document.createElement('div');
     card.className = 'cheat-card' + (isOwned ? ' active' : '');
@@ -595,8 +605,8 @@ function renderBuyMenu() {
         <span class="price-tag">${item.price === 0 ? 'FREE' : '$' + item.price}</span>
       </div>
       <div class="cheat-desc">${item.desc}</div>
-      <button class="cheat-btn ${isOwned ? 'on' : (canAfford ? 'dl' : 'broke')}" id="buybtn-${item.id}">
-        ${isOwned ? '✔ OWNED / EQUIPPED' : (canAfford ? 'BUY — $' + item.price : 'NEED $' + (item.price - player.money))}
+      <button class="cheat-btn ${isOwned ? 'on' : (!slotFull && canAfford ? 'dl' : 'broke')}" id="buybtn-${item.id}" ${slotFull ? 'disabled' : ''}>
+        ${btnLabel}
       </button>
     `;
     grid.appendChild(card);
@@ -604,6 +614,10 @@ function renderBuyMenu() {
     card.querySelector(`#buybtn-${item.id}`).onclick = () => {
       if (isOwned) {
         if (item.type === 'weapon') switchWeapon(item.id);
+        return;
+      }
+      if (slotFull) {
+        addChat('WARN', `Primary slot full! You can only carry 1 gun besides the Desert Eagle (${WEAPONS[ownedPrimary].name}).`, 'WARN');
         return;
       }
       if (!canAfford) return;
@@ -619,7 +633,7 @@ function renderBuyMenu() {
         player.ownedWeapons.add(item.id);
         player.ammo[item.id] = 1;
         switchWeapon(item.id);
-        addChat('SYS', `[BUY] Purchased ${item.name}! Press [5] & Left-Click to throw.`, 'SYS');
+        addChat('SYS', `[BUY] Purchased ${item.name}! Press [4] & Left-Click to throw.`, 'SYS');
       } else if (item.id === 'armor') {
         player.armor = 100;
         addChat('SYS', `[BUY] Purchased Kevlar + Helmet!`, 'SYS');
@@ -1756,6 +1770,18 @@ function damageLocal(dmg, attackerName, attackerId, attackerTeam, weaponId, hs, 
       dropBombAt(player.pos);
     }
 
+    // CS-style: lose primary weapon on death so you can buy a different gun next round
+    for (const id of PRIMARY_WEAPONS) {
+      player.ownedWeapons.delete(id);
+    }
+    if (PRIMARY_WEAPONS.includes(player.weapon)) {
+      player.weapon = 'deagle';
+      updateViewmodelMesh('deagle');
+      document.querySelectorAll('.wpn-slot').forEach(el => {
+        el.classList.toggle('active', el.dataset.w === 'deagle');
+      });
+    }
+
     addKillfeed(attackerName, player.name, weaponId, hs, sus);
 
     $('death-detail').textContent = `Killed by ${attackerName} [${weaponId.toUpperCase()}${hs ? ' HS' : ''}] — Waiting for next round`;
@@ -2250,19 +2276,67 @@ window.addEventListener('keydown', (e) => {
     }
   } else if (e.code === binds.reload) {
     startReload();
-  } else if (e.key === '1') switchWeapon('ak47');
-  else if (e.key === '2') switchWeapon('awp');
-  else if (e.key === '3') switchWeapon('deagle');
-  else if (e.key === '4') switchWeapon('knife');
-  else if (e.key === '5') switchWeapon('he');
-  else if (e.key === '6') switchWeapon('flash');
-  else if (e.key === '7') switchWeapon('smoke');
-  else if (e.key === '8') switchWeapon('pyro');
-  else if (e.key === '9') switchWeapon('m11');
-  else if (e.key === '0') switchWeapon('shotgun');
+  } else if (e.key === '1') equipPrimary();
+  else if (e.key === '2') switchWeapon('deagle');
+  else if (e.key === '3') switchWeapon('knife');
+  else if (e.key === '4') cycleGrenade();
 });
 
 window.addEventListener('keyup', (e) => { keys[e.code] = false; });
+
+function equipPrimary() {
+  const ownedPrimary = PRIMARY_WEAPONS.find(id => player.ownedWeapons.has(id));
+  if (!ownedPrimary) {
+    addChat('WARN', `No primary weapon owned! Press [G] to buy one.`, 'WARN');
+    return;
+  }
+  switchWeapon(ownedPrimary);
+}
+
+const GRENADE_IDS = ['he', 'flash', 'smoke', 'pyro'];
+const GRENADE_SHORT = { he: 'HE', flash: 'FLASH', smoke: 'SMOKE', pyro: 'PYRO' };
+
+function cycleGrenade() {
+  const ownedNades = GRENADE_IDS.filter(id => player.ownedWeapons.has(id) && (player.ammo[id] || 0) > 0);
+  if (ownedNades.length === 0) {
+    addChat('WARN', `You don't have any grenades! Press [G] to buy one.`, 'WARN');
+    return;
+  }
+  const curIdx = ownedNades.indexOf(player.weapon);
+  if (curIdx === -1) {
+    switchWeapon(ownedNades[0]);
+  } else if (ownedNades.length > 1) {
+    switchWeapon(ownedNades[(curIdx + 1) % ownedNades.length]);
+  }
+}
+
+const WEAPON_ORDER = ['ak47', 'awp', 'deagle', 'knife', 'he', 'flash', 'smoke', 'pyro', 'm11', 'shotgun'];
+let lastWheelSwap = 0;
+
+window.addEventListener('wheel', (e) => {
+  if (!inGame || !player.alive || player.banned) return;
+  if (chatOpen || browserOpen || cheatMenuOpen || scoreboardOpen || settingsOpen || trialActive) return;
+  if (Math.abs(e.deltaY) < 4) return;
+  e.preventDefault();
+
+  const now = performance.now();
+  if (now - lastWheelSwap < 65) return;
+
+  const owned = WEAPON_ORDER.filter((id) => {
+    if (!player.ownedWeapons.has(id)) return false;
+    if (id === 'he' || id === 'flash' || id === 'smoke' || id === 'pyro') {
+      return (player.ammo[id] || 0) > 0;
+    }
+    return true;
+  });
+  if (owned.length <= 1) return;
+
+  const curIdx = owned.indexOf(player.weapon);
+  const step = e.deltaY > 0 ? 1 : -1;
+  const nextIdx = curIdx === -1 ? 0 : (curIdx + step + owned.length) % owned.length;
+  lastWheelSwap = now;
+  switchWeapon(owned[nextIdx]);
+}, { passive: false });
 
 function switchWeapon(wId) {
   if (!WEAPONS[wId] || player.weapon === wId) return;
@@ -2279,7 +2353,10 @@ function switchWeapon(wId) {
   reloadSfxStage = 0;
   updateViewmodelMesh(wId);
   document.querySelectorAll('.wpn-slot').forEach(el => {
-    el.classList.toggle('active', el.dataset.w === wId);
+    const slotKey = el.dataset.w;
+    if (slotKey === 'primary') el.classList.toggle('active', PRIMARY_WEAPONS.includes(wId));
+    else if (slotKey === 'grenade') el.classList.toggle('active', GRENADE_IDS.includes(wId));
+    else el.classList.toggle('active', slotKey === wId);
   });
 }
 
@@ -3896,8 +3973,27 @@ function updateHUD() {
   $('hud-wpn-name').textContent = w.name;
   $('hud-ammo').textContent = w.id === 'knife' ? '∞' : ((w.id === 'he' || w.id === 'flash' || w.id === 'smoke' || w.id === 'pyro') ? `${player.ammo[w.id] || 0}/1` : (player.reloading > 0 ? 'RLD' : `${player.ammo[w.id]}/${player.reserve[w.id]}`));
   document.querySelectorAll('.wpn-slot').forEach(el => {
-    const owned = player.ownedWeapons.has(el.dataset.w);
-    el.style.opacity = owned ? '1' : '0.38';
+    const slotKey = el.dataset.w;
+    if (slotKey === 'primary') {
+      const ownedPrimary = PRIMARY_WEAPONS.find(id => player.ownedWeapons.has(id));
+      el.style.opacity = ownedPrimary ? '1' : '0.38';
+      el.textContent = ownedPrimary ? `[1] ${WEAPONS[ownedPrimary].name}` : '[1] PRIMARY';
+      el.classList.toggle('active', PRIMARY_WEAPONS.includes(player.weapon));
+    } else if (slotKey === 'grenade') {
+      const ownedNades = GRENADE_IDS.filter(id => player.ownedWeapons.has(id) && (player.ammo[id] || 0) > 0);
+      el.style.opacity = ownedNades.length > 0 ? '1' : '0.38';
+      if (ownedNades.length === 0) {
+        el.textContent = '[4] NADES';
+      } else {
+        const shown = GRENADE_IDS.includes(player.weapon) ? player.weapon : ownedNades[0];
+        el.textContent = `[4] ${GRENADE_SHORT[shown]}${ownedNades.length > 1 ? ` (${ownedNades.length})` : ''}`;
+      }
+      el.classList.toggle('active', GRENADE_IDS.includes(player.weapon));
+    } else {
+      const owned = player.ownedWeapons.has(slotKey);
+      el.style.opacity = owned ? '1' : '0.38';
+      el.classList.toggle('active', player.weapon === slotKey);
+    }
   });
   $('score-ct').textContent = String(scoreCT);
   $('score-t').textContent = String(scoreT);
