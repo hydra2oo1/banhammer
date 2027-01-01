@@ -245,19 +245,19 @@ export function getCallout(pos) {
 }
 
 export function buildMapMeshes(THREE, group, textures) {
-  // Base desert lower-level ground
+  // Base desert lower-level cobblestone ground
   const ground = new THREE.Mesh(
     new THREE.PlaneGeometry(MAP_HALF * 2, MAP_HALF * 2),
-    textures.groundMat(20, 20)
+    textures.groundMat(16, 16)
   );
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;
   group.add(ground);
 
-  // Outer sand apron
+  // Outer wind-rippled desert sand apron
   const outer = new THREE.Mesh(
     new THREE.PlaneGeometry(240, 240),
-    new THREE.MeshStandardMaterial({ color: 0xcab082, roughness: 0.98 })
+    textures.sandMat(14, 14)
   );
   outer.rotation.x = -Math.PI / 2;
   outer.position.y = -0.15;
@@ -280,17 +280,52 @@ export function buildMapMeshes(THREE, group, textures) {
     group.add(ring);
   }
 
-  const mats = {
-    wall: textures.wallMat(),
-    plat: textures.platMat(1, 1),
-    bridge: textures.tunnelMat(1, 1),
-    parapet: textures.platMat(1, 1),
-    crate: textures.crateMat(),
-    border: textures.borderMat()
-  };
+  // Painted CT / T spawn floor markers (centered on first primary spawn cell of each team)
+  const spGeo = new THREE.PlaneGeometry(4.4, 4.4);
+  if (CT_SPAWNS[0]) {
+    const m = new THREE.Mesh(spGeo, new THREE.MeshBasicMaterial({ map: textures.spawnCT, transparent: true, opacity: 0.85 }));
+    m.rotation.x = -Math.PI / 2;
+    m.position.set(CT_SPAWNS[0].x, 0.025, CT_SPAWNS[0].z);
+    group.add(m);
+  }
+  if (T_SPAWNS[1] || T_SPAWNS[0]) {
+    const tp = T_SPAWNS[1] || T_SPAWNS[0];
+    const m = new THREE.Mesh(spGeo, new THREE.MeshBasicMaterial({ map: textures.spawnT, transparent: true, opacity: 0.85 }));
+    m.rotation.x = -Math.PI / 2;
+    m.position.set(tp.x, 0.025, tp.z);
+    group.add(m);
+  }
+
+  // Per-face PBR materials (proper top caps, bridge deck asphalt, concrete side fascia, wood doors, stairs!)
+  const wallSide = textures.wallMat();
+  const wallTop = textures.wallTopMat();
+  const platTop = textures.platMat(1, 1);
+  const platSide = textures.platSideMat();
+  const bridgeSide = textures.tunnelMat(1, 1);
+  const bridgeTop = textures.bridgeTopMat();
+  const parapetSide = textures.parapetMat();
+  const stairMat = textures.stairMat();
+  const crateLow = textures.crateMat();
+  const crateTall = textures.tallCrateMat();
+  const doorWood = textures.doorMat();
+  const borderMat = textures.borderMat();
+
+  const wallFaces = [wallSide, wallSide, wallTop, wallTop, wallSide, wallSide];
+  const platFaces = [platSide, platSide, platTop, bridgeSide, platSide, platSide];
+  const bridgeFaces = [bridgeSide, bridgeSide, bridgeTop, bridgeSide, bridgeSide, bridgeSide];
+  const parapetFaces = [parapetSide, parapetSide, wallTop, bridgeSide, parapetSide, parapetSide];
 
   for (const b of MAP_BOXES) {
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(b.w, b.h, b.d), mats[b.type] || mats.wall);
+    let mat = wallFaces;
+    if (b.type === 'wall') mat = wallFaces;
+    else if (b.type === 'plat') mat = b.h < UPPER_Y - 0.1 ? stairMat : platFaces;
+    else if (b.type === 'bridge') mat = bridgeFaces;
+    else if (b.type === 'parapet') mat = parapetFaces;
+    else if (b.type === 'crate') mat = b.h > 2.1 ? crateTall : crateLow;
+    else if (b.type === 'door') mat = doorWood;
+    else if (b.type === 'border') mat = borderMat;
+
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(b.w, b.h, b.d), mat);
     mesh.position.set(b.x, b.y, b.z);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
@@ -323,12 +358,13 @@ export function buildMapMeshes(THREE, group, textures) {
   bulb.position.set(ov.x, 2.32, ov.z);
   group.add(bulb);
 
-  // Subtle East B connector stairs check -> notice row 3 col 11 needs stairs UP North!
-  // Distant skyline buildings beyond outer fence
-  const pal = [0xd8b88c, 0xc9a374, 0xe4cca3, 0xb89265];
+  // Textured distant Moroccan skyline buildings beyond outer fence
+  const pal = [0xf2e1c4, 0xe0c49a, 0xf7e8ce, 0xcfae82];
   [[-66,-56,18,24,14],[12,-66,22,28,14],[62,-54,20,22,16],[66,8,14,24,22],[-66,18,16,22,20],[0,66,26,20,14]].forEach(([x,z,w,h,d],i)=>{
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w,h,d), new THREE.MeshStandardMaterial({color:pal[i%pal.length],roughness:0.92}));
-    m.position.set(x, h/2, z);
+    const fMat = textures.facadeMat(pal[i % pal.length]);
+    const roof = textures.wallTopMat();
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), [fMat, fMat, roof, roof, fMat, fMat]);
+    m.position.set(x, h / 2, z);
     group.add(m);
   });
 }
