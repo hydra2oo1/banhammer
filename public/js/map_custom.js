@@ -30,10 +30,10 @@ export const GRID = [
   ['U','U','.','.','L','.','.','U','U','.','.','L','.'], // R4
   ['U','U','.','.','L','.','U','U','.','.','.','L','.'], // R5
   ['U','U','.','.','L','.','U','.','.','.','.','L','.'], // R6
-  ['U','U','.','.','L','.','U','.','.','L','L','L','.'], // R7
+  ['U','U','.','.','L','.','U','W','L','L','L','L','.'], // R7
   ['U','U','U','O','O','O','U','.','.','L','.','.','.'], // R8
   ['U','U','.','L','L','L','.','.','.','L','.','.','.'], // R9
-  ['U','U','.','L','L','L','.','L','L','L','.','.','.'], // R10
+  ['U','U','.','.','L','L','.','L','L','L','.','.','.'], // R10
   ['U','U','W','L','L','L','L','L','L','L','.','.','.'], // R11
   ['U','U','W','L','L','T','T','L','L','.','.','.','.'], // R12
 ];
@@ -56,7 +56,12 @@ export const PROPS = [
   { kind: 'crate',  r: 1, c: 11, ox: -2.85, oz: -0.95, level: 'upper' },
   { kind: 'crate',  r: 1, c: 11, ox: -2.85, oz:  0.95, level: 'upper' },
   { kind: 'tall',   r: 2, c: 2,  ox:  2.85, oz:  2.85, level: 'lower' },
-  { kind: 'tall',   r: 4, c: 11, ox: -2.85, oz: -2.85, level: 'lower' }
+  { kind: 'tall',   r: 4, c: 11, ox: -2.85, oz: -2.85, level: 'lower' },
+  { kind: 'tall',   r: 8, c: 4,  ox:  2.85, oz: -2.85, level: 'upper' },
+  { kind: 'tall',   r: 8, c: 5,  ox: -2.85, oz: -2.85, level: 'upper' },
+  { kind: 'crate',  r: 8, c: 4,  ox: -2.85, oz:  2.85, level: 'upper' },
+  { kind: 'crate',  r: 8, c: 4,  ox: -2.85, oz: -2.85, level: 'upper' },
+  { kind: 'crate',  r: 8, c: 3,  ox:  2.85, oz: -2.85, level: 'upper' }
 ];
 
 function cellCenter(col, row) {
@@ -158,9 +163,17 @@ function buildFromGrid() {
   // Place user-authored cover crates & CS-style double wooden doors (zero-overlap 1.8m crate sizing!)
   for (const p of PROPS) {
     const { x, z } = cellCenter(p.c, p.r);
+    const ch = GRID[p.r]?.[p.c];
     const baseY = p.level === 'upper' ? UPPER_Y : 0;
     const px = x + p.ox;
-    const pz = z + p.oz;
+    let pz = z + p.oz;
+
+    // On Overpass Bridge top ('O'), seat edge-snapped crates flush against the 0.56m parapet inner face (zero overlap / Z-fighting)
+    if ((p.kind === 'crate' || p.kind === 'tall') && ch === 'O' && p.level === 'upper') {
+      const maxOz = CELL / 2 - 0.56 - 0.9; // 2.29
+      if (p.oz < -maxOz) pz = z - maxOz;
+      else if (p.oz > maxOz) pz = z + maxOz;
+    }
 
     if (p.kind === 'crate' || p.kind === 'tall') {
       const h = p.kind === 'tall' ? 2.6 : 1.8;

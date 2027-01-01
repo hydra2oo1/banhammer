@@ -1121,6 +1121,191 @@ export function buildWeaponProp(THREE, weaponId) {
       gripTop, gripMid, gripEnd, gripCap,
       breakHinge
     );
+  } else if (weaponId === 'sa1216') {
+    // SA1216 (SRM M1216) Auto Shotgun — Brushed Gold & Matte-Black ("THE FINALS ▲" edition, matches uploaded reference!)
+    const goldMat = new THREE.MeshStandardMaterial({ color: 0xd9b355, roughness: 0.27, metalness: 0.88, envMapIntensity: 1.48 });
+    const goldRailMat = new THREE.MeshStandardMaterial({ color: 0xcba142, roughness: 0.33, metalness: 0.84, envMapIntensity: 1.35 });
+    const bodyPoly = new THREE.MeshStandardMaterial({ color: 0x1a1d22, roughness: 0.72, metalness: 0.14, envMapIntensity: 0.78 });
+    const drumCollarMat = new THREE.MeshStandardMaterial({ color: 0x262a31, roughness: 0.42, metalness: 0.72, envMapIntensity: 1.15 });
+    const tubeMat = new THREE.MeshStandardMaterial({ color: 0x171a1f, roughness: 0.48, metalness: 0.45, envMapIntensity: 0.95 });
+    const sightBlack = new THREE.MeshStandardMaterial({ color: 0x121418, roughness: 0.56, metalness: 0.55 });
+
+    // Procedural gold receiver side emblem ("▲" / A-triangle logo)
+    const ec = document.createElement('canvas');
+    ec.width = 128; ec.height = 64;
+    const ectx = ec.getContext('2d');
+    ectx.fillStyle = '#d9b355';
+    ectx.fillRect(0, 0, 128, 64);
+    ectx.fillStyle = '#181a1e';
+    ectx.beginPath();
+    ectx.moveTo(64, 12); ectx.lineTo(94, 52); ectx.lineTo(82, 52);
+    ectx.lineTo(64, 28); ectx.lineTo(46, 52); ectx.lineTo(34, 52);
+    ectx.closePath(); ectx.fill();
+    ectx.beginPath();
+    ectx.moveTo(64, 34); ectx.lineTo(75, 52); ectx.lineTo(53, 52);
+    ectx.closePath(); ectx.fill();
+    const emblemTex = new THREE.CanvasTexture(ec);
+    emblemTex.colorSpace = THREE.SRGBColorSpace;
+    const emblemMat = new THREE.MeshStandardMaterial({ map: emblemTex, roughness: 0.3, metalness: 0.8 });
+
+    // Long gold cylindrical barrel + stepped gold muzzle cap/choke + dark bore
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.0155, 0.0165, 0.56, 14), goldMat);
+    barrel.rotation.x = Math.PI / 2;
+    barrel.position.set(0, 0.036, -0.35);
+    const muzzleCap = new THREE.Mesh(new THREE.CylinderGeometry(0.0175, 0.0175, 0.038, 14), goldMat);
+    muzzleCap.rotation.x = Math.PI / 2;
+    muzzleCap.position.set(0, 0.036, -0.635);
+    const bore = new THREE.Mesh(new THREE.CylinderGeometry(0.0115, 0.0115, 0.016, 10), rubber);
+    bore.rotation.x = Math.PI / 2;
+    bore.position.set(0, 0.036, -0.65);
+
+    // Gold forward barrel bracket / gas block holding the front sight & tube clamp
+    const gasBlock = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.056, 0.045), goldMat);
+    gasBlock.position.set(0, 0.022, -0.455);
+    const gasStrutL = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.048, 0.048), goldRailMat);
+    gasStrutL.position.set(-0.024, 0.006, -0.44);
+    gasStrutL.rotation.x = 0.42;
+    const gasStrutR = gasStrutL.clone();
+    gasStrutR.position.x = 0.024;
+    const frontSightBase = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.016, 0.034), sightBlack);
+    frontSightBase.position.set(0, 0.056, -0.455);
+    const frontSightEarL = new THREE.Mesh(new THREE.BoxGeometry(0.005, 0.026, 0.014), sightBlack);
+    frontSightEarL.position.set(-0.01, 0.072, -0.458);
+    const frontSightEarR = frontSightEarL.clone();
+    frontSightEarR.position.x = 0.01;
+    const frontSightPost = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.02, 0.005), sightBlack);
+    frontSightPost.position.set(0, 0.068, -0.458);
+
+    // Gold upper receiver + recessed black ejection slot + chevron emblems
+    const upperRec = new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.054, 0.27), goldMat);
+    upperRec.position.set(0, 0.034, -0.02);
+    const upperBevel = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.016, 0.28), goldRailMat);
+    upperBevel.position.set(0, 0.061, -0.025);
+    const ejectSlotR = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.02, 0.115), sightBlack);
+    ejectSlotR.position.set(0.0245, 0.036, -0.02);
+    const ejectSlotL = ejectSlotR.clone();
+    ejectSlotL.position.x = -0.0245;
+    const emblemR = new THREE.Mesh(new THREE.PlaneGeometry(0.055, 0.028), emblemMat);
+    emblemR.rotation.y = Math.PI / 2;
+    emblemR.position.set(0.0266, 0.033, 0.075);
+    const emblemL = new THREE.Mesh(new THREE.PlaneGeometry(0.055, 0.028), emblemMat);
+    emblemL.rotation.y = -Math.PI / 2;
+    emblemL.position.set(-0.0266, 0.033, 0.075);
+
+    // Gold charging handle knob (reciprocates on fire/reload!)
+    const bolt = new THREE.Group();
+    const chStem = new THREE.Mesh(new THREE.CylinderGeometry(0.0055, 0.0055, 0.03, 8), goldMat);
+    chStem.rotation.z = Math.PI / 2;
+    chStem.position.set(0.032, 0.028, -0.08);
+    const chKnob = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.014, 10), goldMat);
+    chKnob.rotation.z = Math.PI / 2;
+    chKnob.position.set(0.046, 0.028, -0.08);
+    bolt.add(chStem, chKnob);
+    parts.bolt = bolt;
+    parts.baseBoltZ = 0;
+
+    // Gold Picatinny top rail shroud running forward of receiver with crisp cross-teeth
+    const railBase = new THREE.Mesh(new THREE.BoxGeometry(0.034, 0.02, 0.25), goldMat);
+    railBase.position.set(0, 0.05, -0.255);
+    const railGroup = new THREE.Group();
+    for (let i = 0; i < 12; i++) {
+      const tooth = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.012, 0.009), goldRailMat);
+      tooth.position.set(0, 0.06, -0.145 - i * 0.019);
+      railGroup.add(tooth);
+    }
+
+    // Matte-black flip-up rear aperture sight behind gold receiver
+    const rearSightBase = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.016, 0.032), sightBlack);
+    rearSightBase.position.set(0, 0.064, 0.095);
+    const rearSightRing = new THREE.Mesh(new THREE.TorusGeometry(0.011, 0.0038, 8, 12), sightBlack);
+    rearSightRing.position.set(0, 0.081, 0.098);
+
+    // Charcoal cylindrical rotating magazine collar housing (connects lower receiver to 4-tube mag)
+    const drumCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.046, 0.095, 16), drumCollarMat);
+    drumCollar.rotation.x = Math.PI / 2;
+    drumCollar.position.set(0, -0.018, -0.11);
+
+    // Oversized 4-tube rotating matte-black cylindrical magazine (parts.mag!)
+    const mag = new THREE.Group();
+    const tubeRadius = 0.021;
+    const tubeLen = 0.34;
+    const tubeOffsets = [
+      [-0.0185,  0.0185],
+      [ 0.0185,  0.0185],
+      [-0.0185, -0.0185],
+      [ 0.0185, -0.0185]
+    ];
+    for (const [ox, oy] of tubeOffsets) {
+      const tube = new THREE.Mesh(new THREE.CylinderGeometry(tubeRadius, tubeRadius, tubeLen, 10), tubeMat);
+      tube.rotation.x = Math.PI / 2;
+      tube.position.set(ox, oy, 0);
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(tubeRadius * 0.86, tubeRadius * 0.86, 0.014, 10), drumCollarMat);
+      cap.rotation.x = Math.PI / 2;
+      cap.position.set(ox, oy, -tubeLen / 2 - 0.004);
+      mag.add(tube, cap);
+    }
+    const magCore = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, tubeLen - 0.02, 12), bodyPoly);
+    magCore.rotation.x = Math.PI / 2;
+    mag.add(magCore);
+    mag.position.set(0, -0.018, -0.285);
+    parts.mag = mag;
+    parts.baseMagY = -0.018;
+
+    // Matte-black lower receiver + flared triangular buttstock with real sling-loop cutout & gold bar!
+    const lowerRec = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.058, 0.25), bodyPoly);
+    lowerRec.position.set(0, -0.008, 0.045);
+    const stockPin = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.06, 8), goldMat);
+    stockPin.rotation.z = Math.PI / 2;
+    stockPin.position.set(0, -0.018, 0.165);
+    const selectorDot = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.008, 0.012), goldMat);
+    selectorDot.position.set(0, 0.004, -0.015);
+
+    const stockBody = new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.088, 0.18), bodyPoly);
+    stockBody.position.set(0, -0.028, 0.23);
+    stockBody.rotation.x = 0.12;
+    // Buttstock rear frame built around open rectangular sling slot
+    const buttTop = new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.055, 0.095), bodyPoly);
+    buttTop.position.set(0, -0.015, 0.34);
+    const buttBot = new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.048, 0.095), bodyPoly);
+    buttBot.position.set(0, -0.105, 0.34);
+    const buttRear = new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.044, 0.026), bodyPoly);
+    buttRear.position.set(0, -0.062, 0.376);
+    const slingBar = new THREE.Mesh(new THREE.CylinderGeometry(0.0035, 0.0035, 0.054, 8), goldMat);
+    slingBar.rotation.z = Math.PI / 2;
+    slingBar.position.set(0, -0.062, 0.354);
+    const buttPad = new THREE.Mesh(new THREE.BoxGeometry(0.054, 0.145, 0.022), rubber);
+    buttPad.position.set(0, -0.06, 0.398);
+
+    // Rectangular trigger guard + gold curved trigger
+    const tgBottom = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.009, 0.072), bodyPoly);
+    tgBottom.position.set(0, -0.068, -0.02);
+    const tgFront = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.042, 0.01), bodyPoly);
+    tgFront.position.set(0, -0.05, -0.054);
+    const trigger = new THREE.Mesh(new THREE.BoxGeometry(0.007, 0.032, 0.009), goldMat);
+    trigger.position.set(0, -0.046, -0.022);
+    trigger.rotation.x = 0.28;
+
+    // Ergonomic matte-black finger-grooved pistol grip
+    const grip = new THREE.Mesh(new THREE.BoxGeometry(0.038, 0.128, 0.048), bodyPoly);
+    grip.position.set(0, -0.098, 0.032);
+    grip.rotation.x = 0.28;
+    const gripGroove1 = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.014, 0.016), rubber);
+    gripGroove1.position.set(0, -0.088, 0.008);
+    gripGroove1.rotation.x = 0.28;
+    const gripGroove2 = gripGroove1.clone();
+    gripGroove2.position.set(0, -0.118, 0.018);
+
+    g.add(
+      barrel, muzzleCap, bore,
+      gasBlock, gasStrutL, gasStrutR, frontSightBase, frontSightEarL, frontSightEarR, frontSightPost,
+      upperRec, upperBevel, ejectSlotR, ejectSlotL, emblemR, emblemL,
+      bolt, railBase, railGroup, rearSightBase, rearSightRing,
+      drumCollar, mag,
+      lowerRec, stockPin, selectorDot,
+      stockBody, buttTop, buttBot, buttRear, slingBar, buttPad,
+      tgBottom, tgFront, trigger,
+      grip, gripGroove1, gripGroove2
+    );
   } else if (weaponId === 'knife') {
     // Ornate Bat-Wing Fantasy Dagger (silver diamond blade, pewter bat-wing guard, jade-green hilt & filigree pommel!)
     const silverBlade = new THREE.MeshStandardMaterial({ color: 0xe6edf4, roughness: 0.14, metalness: 0.96, envMapIntensity: 1.65 });
@@ -2363,6 +2548,7 @@ export function createViewmodels(THREE) {
     lewis: buildWeaponProp(THREE, 'lewis'),
     lh1: buildWeaponProp(THREE, 'lh1'),
     shotgun: buildWeaponProp(THREE, 'shotgun'),
+    sa1216: buildWeaponProp(THREE, 'sa1216'),
     knife: (() => {
       const wrap = new THREE.Group();
       const skins = {};
@@ -2448,6 +2634,9 @@ export function createViewmodels(THREE) {
       } else if (id === 'shotgun') {
         muzzle.position.set(0, 0.032, -0.48);
         baseLPos.x = -0.032; baseLPos.y = -0.042; baseLPos.z = -0.18;
+      } else if (id === 'sa1216') {
+        muzzle.position.set(0, 0.036, -0.66);
+        baseLPos.x = -0.036; baseLPos.y = -0.052; baseLPos.z = -0.26;
       } else if (id === 'knife' || id === 'he' || id === 'flash' || id === 'smoke' || id === 'pyro') {
         muzzle.position.set(0, 0, -0.35);
         lHandGroup.visible = false;

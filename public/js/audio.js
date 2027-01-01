@@ -138,6 +138,25 @@ class SoundEngine {
       src.connect(filter).connect(gain).connect(this.bus('sfx'));
       src.start(now);
       src.stop(now + 0.5);
+    } else if (weapon === 'sa1216') {
+      // Punchy rapid-cycling 12-gauge auto shotgun thump
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(3200, now);
+      filter.frequency.exponentialRampToValueAtTime(260, now + 0.28);
+      gain.gain.setValueAtTime(0.66 * volume, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(128, now);
+      osc.frequency.exponentialRampToValueAtTime(32, now + 0.2);
+      oscGain.gain.setValueAtTime(0.46 * volume, now);
+      oscGain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+      osc.connect(oscGain).connect(this.bus('sfx'));
+      osc.start(now);
+      osc.stop(now + 0.23);
+      src.connect(filter).connect(gain).connect(this.bus('sfx'));
+      src.start(now);
+      src.stop(now + 0.32);
     } else if (weapon === 'fcar') {
       // Crisp tactical 7.62 carbine crack
       filter.type = 'lowpass';

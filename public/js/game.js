@@ -13,16 +13,17 @@ import { NetClient } from './net.js';
 
 // ================== WEAPON SPECS ==================
 const WEAPONS = {
-  ak47:   { id: 'ak47',   name: 'AK-47',  dmg: 34, hsMult: 4.0, rpm: 600, mag: 30, reserve: 90, reload: 1.5, spread: 0.022, recoil: 0.026, range: 95, armorAbsorb: 0.20, auto: true,  color: 0x6b4423 },
-  fcar:   { id: 'fcar',   name: 'FCAR',   dmg: 38, hsMult: 3.2, rpm: 560, mag: 25, reserve: 75, reload: 1.65,spread: 0.012, recoil: 0.017, bloomMult: 0.42, range: 100, armorAbsorb: 0.27, auto: true, color: 0x1b1e23 },
-  lewis:  { id: 'lewis',  name: 'LEWIS',  dmg: 24, hsMult: 3.0, rpm: 520, mag: 47, reserve: 141,reload: 2.65,spread: 0.028, recoil: 0.024, bloomMult: 0.45, range: 82,  armorAbsorb: 0.40, moveMult: 0.88, auto: true, color: 0x1b1e23 },
-  lh1:    { id: 'lh1',    name: 'LH1',    dmg: 50, hsMult: 3.0, rpm: 200, mag: 15, reserve: 60, reload: 1.85,spread: 0.14, adsSpread: 0.002, recoil: 0.036, range: 112, armorAbsorb: 0.30, auto: false, color: 0x1c1f24 },
-  m11:    { id: 'm11',    name: 'M11',    dmg: 25, hsMult: 4.0, rpm: 1080,mag: 32, reserve: 128,reload: 1.55,spread: 0.042, recoil: 0.017, range: 42, falloffStart: 8, falloffEnd: 36, minFalloff: 0.30, armorAbsorb: 0.50, auto: true,  color: 0x1b1e23 },
-  p90:    { id: 'p90',    name: 'P90',    dmg: 26, hsMult: 4.0, rpm: 860, mag: 50, reserve: 100,reload: 1.9, spread: 0.021, airSpread: 0.01, recoil: 0.015, bloomMult: 0.32, range: 62, falloffStart: 18, falloffEnd: 54, minFalloff: 0.55, armorAbsorb: 0.30, auto: true,  color: 0x1a1d22 },
-  shotgun:{ id: 'shotgun',name: 'DB SHOTGUN', dmg: 18, pellets: 8, hsMult: 1.8, rpm: 280, mag: 2, reserve: 24, reload: 1.75, spread: 0.085, recoil: 0.09, range: 28, falloffStart: 6, falloffEnd: 24, minFalloff: 0.22, armorAbsorb: 0.48, auto: false, color: 0x1f2329 },
-  awp:    { id: 'awp',    name: 'AWP',    dmg: 110,hsMult: 3.0, rpm: 55,  mag: 10, reserve: 30, reload: 2.1, spread: 0.004, recoil: 0.075, range: 120, armorAbsorb: 0.0, auto: false, color: 0x2f5a3c },
-  deagle: { id: 'deagle', name: 'DEAGLE', dmg: 52, hsMult: 3.0, rpm: 220, mag: 7,  reserve: 35, reload: 1.3, spread: 0.018, recoil: 0.045, range: 85, armorAbsorb: 0.35, auto: false, color: 0xb5bec7 },
-  v9s:    { id: 'v9s',    name: 'V9S',    dmg: 24, hsMult: 3.8, rpm: 380, mag: 16, reserve: 64, reload: 1.25,spread: 0.014, recoil: 0.02,  range: 68, armorAbsorb: 0.40, auto: false, color: 0x20242b },
+  ak47:   { id: 'ak47',   name: 'AK-47',  dmg: 34, hsMult: 4.0, rpm: 600, mag: 30, reserve: 90, reload: 1.5, spread: 0.022, runSpread: 0.022, recoil: 0.026, range: 95, armorAbsorb: 0.20, auto: true,  color: 0x6b4423 },
+  fcar:   { id: 'fcar',   name: 'FCAR',   dmg: 38, hsMult: 3.2, rpm: 560, mag: 25, reserve: 75, reload: 1.65,spread: 0.012, runSpread: 0.022, recoil: 0.017, bloomMult: 0.42, range: 100, armorAbsorb: 0.27, auto: true, color: 0x1b1e23 },
+  lewis:  { id: 'lewis',  name: 'LEWIS',  dmg: 24, hsMult: 3.0, rpm: 520, mag: 47, reserve: 141,reload: 2.65,spread: 0.028, runSpread: 0.030, recoil: 0.024, bloomMult: 0.45, range: 82,  armorAbsorb: 0.40, moveMult: 0.88, auto: true, color: 0x1b1e23 },
+  lh1:    { id: 'lh1',    name: 'LH1',    dmg: 50, hsMult: 3.0, rpm: 200, mag: 15, reserve: 60, reload: 1.85,spread: 0.14,  adsSpread: 0.002, runSpread: 0.032, recoil: 0.036, range: 112, armorAbsorb: 0.30, auto: false, color: 0x1c1f24 },
+  m11:    { id: 'm11',    name: 'M11',    dmg: 25, hsMult: 4.0, rpm: 1080,mag: 32, reserve: 128,reload: 1.55,spread: 0.042, runSpread: 0.008, airSpread: 0.01, recoil: 0.017, range: 42, falloffStart: 8, falloffEnd: 36, minFalloff: 0.30, armorAbsorb: 0.50, auto: true,  color: 0x1b1e23 },
+  p90:    { id: 'p90',    name: 'P90',    dmg: 26, hsMult: 4.0, rpm: 860, mag: 50, reserve: 100,reload: 1.9, spread: 0.021, runSpread: 0.008, airSpread: 0.01, recoil: 0.015, bloomMult: 0.32, range: 62, falloffStart: 18, falloffEnd: 54, minFalloff: 0.55, armorAbsorb: 0.30, auto: true,  color: 0x1a1d22 },
+  shotgun:{ id: 'shotgun',name: 'DB SHOTGUN', dmg: 18, pellets: 8, hsMult: 1.8, rpm: 280, mag: 2, reserve: 24, reload: 1.75, spread: 0.085, runSpread: 0.008, airSpread: 0.01, recoil: 0.09, range: 28, falloffStart: 6, falloffEnd: 24, minFalloff: 0.22, armorAbsorb: 0.48, auto: false, color: 0x1f2329 },
+  sa1216: { id: 'sa1216', name: 'SA1216',     dmg: 11, pellets: 8, hsMult: 1.8, rpm: 210, mag: 16,reserve: 48, reload: 2.1,  spread: 0.072, runSpread: 0.010, airSpread: 0.015,recoil: 0.048, bloomMult: 0.38, range: 30, falloffStart: 6, falloffEnd: 26, minFalloff: 0.25, armorAbsorb: 0.35, auto: true, color: 0xd9b355 },
+  awp:    { id: 'awp',    name: 'AWP',    dmg: 110,hsMult: 3.0, rpm: 55,  mag: 10, reserve: 30, reload: 2.1, spread: 0.18,  adsSpread: 0.004, runSpread: 0.040, recoil: 0.075, range: 120, armorAbsorb: 0.0, auto: false, color: 0x2f5a3c },
+  deagle: { id: 'deagle', name: 'DEAGLE', dmg: 52, hsMult: 3.0, rpm: 220, mag: 7,  reserve: 35, reload: 1.3, spread: 0.018, runSpread: 0.024, recoil: 0.045, range: 85, armorAbsorb: 0.35, auto: false, color: 0xb5bec7 },
+  v9s:    { id: 'v9s',    name: 'V9S',    dmg: 24, hsMult: 3.8, rpm: 380, mag: 16, reserve: 64, reload: 1.25,spread: 0.014, runSpread: 0.014, recoil: 0.02,  range: 68, armorAbsorb: 0.40, auto: false, color: 0x20242b },
   knife:  { id: 'knife',  name: 'KNIFE',  dmg: 58, hsMult: 1.7, rpm: 140, mag: 99, reserve: 0,  reload: 0,   spread: 0.0,   recoil: 0.01,  range: 3.4,auto: true,  color: 0xd0d8e0 },
   he:     { id: 'he',     name: 'HE GRENADE', dmg: 98, hsMult: 1.0, rpm: 60, mag: 1, reserve: 0, reload: 0, spread: 0.0, recoil: 0.02, range: 28, auto: false, color: 0x4f5a38 },
   flash:  { id: 'flash',  name: 'FLASHBANG',  dmg: 0,  hsMult: 1.0, rpm: 60, mag: 1, reserve: 0, reload: 0, spread: 0.0, recoil: 0.02, range: 28, auto: false, color: 0xf0edd2 },
@@ -155,7 +156,8 @@ const SHOP_ITEMS = [
   { id: 'deagle',    category: 'PISTOLS',             type: 'weapon', name: 'Desert Eagle',          price: 500,  desc: 'Heavy 7-round pistol. 1-tap headshots through Kevlar! [2]' },
   { id: 'm11',       category: 'SMGs',                type: 'weapon', name: 'M11 SMG',               price: 1250, desc: 'Suppressed 1080 RPM SMG. Close range, 50% HP thru Kevlar. [1]' },
   { id: 'p90',       category: 'SMGs',                type: 'weapon', name: 'P90 SMG',               price: 2000, desc: '50-rd bullpup SMG. High ROF, sharp running accuracy, mid range, 70% thru Kevlar. [1]' },
-  { id: 'shotgun',   category: 'SHOTGUNS',            type: 'weapon', name: 'Double Barrel Shotgun', price: 1600, desc: '8-pellet sawed-off break-action blast. Devastating up close, 2 shells! [1]' },
+  { id: 'shotgun',   category: 'SHOTGUNS',            type: 'weapon', name: 'Double Barrel Shotgun', price: 1300, desc: '8-pellet sawed-off break-action blast. Devastating up close, 2 shells! [1]' },
+  { id: 'sa1216',    category: 'SHOTGUNS',            type: 'weapon', name: 'SA1216 Auto Shotgun',   price: 2000, desc: 'Full-auto 16-rd rotating 4-tube shotgun. Fast close-quarters shreds! [1]' },
   { id: 'ak47',      category: 'RIFLES',              type: 'weapon', name: 'AK-47 Rifle',           price: 2500, desc: 'Iconic high-damage automatic rifle. 1-tap headshots! [1]' },
   { id: 'fcar',      category: 'RIFLES',              type: 'weapon', name: 'FCAR Rifle',            price: 2500, desc: 'Tight-recoil tactical rifle w/ holo sight. 25-rd mag & crisp accuracy! [1]' },
   { id: 'lh1',       category: 'MARKSMAN & SNIPERS',  type: 'weapon', name: 'LH1 DMR',               price: 1750, desc: 'Semi-auto battle rifle w/ usable Right-Click iron sights! High punch & pen. [1]' },
@@ -207,8 +209,8 @@ const player = {
   crouch: false,
   weapon: 'v9s',
   knifeSkin: 'batwing',
-  ammo: { ak47: 30, fcar: 25, lewis: 47, lh1: 15, m11: 32, p90: 50, shotgun: 2, awp: 10, deagle: 7, v9s: 16, knife: 99, he: 0, flash: 0, smoke: 0, pyro: 0 },
-  reserve: { ak47: 90, fcar: 75, lewis: 141, lh1: 60, m11: 128, p90: 100, shotgun: 24, awp: 30, deagle: 35, v9s: 64, knife: 0, he: 0, flash: 0, smoke: 0, pyro: 0 },
+  ammo: { ak47: 30, fcar: 25, lewis: 47, lh1: 15, m11: 32, p90: 50, shotgun: 2, sa1216: 16, awp: 10, deagle: 7, v9s: 16, knife: 99, he: 0, flash: 0, smoke: 0, pyro: 0 },
+  reserve: { ak47: 90, fcar: 75, lewis: 141, lh1: 60, m11: 128, p90: 100, shotgun: 24, sa1216: 48, awp: 30, deagle: 35, v9s: 64, knife: 0, he: 0, flash: 0, smoke: 0, pyro: 0 },
   reloading: 0,
   fireCd: 0,
   bloom: 0,
@@ -602,7 +604,7 @@ function setBrowserTab(tab) {
   else renderBuyMenu();
 }
 
-const PRIMARY_WEAPONS = ['ak47', 'fcar', 'lewis', 'lh1', 'awp', 'm11', 'p90', 'shotgun'];
+const PRIMARY_WEAPONS = ['ak47', 'fcar', 'lewis', 'lh1', 'awp', 'm11', 'p90', 'shotgun', 'sa1216'];
 const SECONDARY_WEAPONS = ['deagle', 'v9s'];
 let buyHistory = [];
 
@@ -940,8 +942,8 @@ function respawnLocal() {
   const savedFlash = player.ammo.flash || 0;
   const savedSmoke = player.ammo.smoke || 0;
   const savedPyro = player.ammo.pyro || 0;
-  player.ammo = { ak47: 30, fcar: 25, lewis: 47, lh1: 15, m11: 32, p90: 50, shotgun: 2, awp: 10, deagle: 7, v9s: 16, knife: 99, he: savedHe, flash: savedFlash, smoke: savedSmoke, pyro: savedPyro };
-  player.reserve = { ak47: 90, fcar: 75, lewis: 141, lh1: 60, m11: 128, p90: 100, shotgun: 24, awp: 30, deagle: 35, v9s: 64, knife: 0, he: 0, flash: 0, smoke: 0, pyro: 0 };
+  player.ammo = { ak47: 30, fcar: 25, lewis: 47, lh1: 15, m11: 32, p90: 50, shotgun: 2, sa1216: 16, awp: 10, deagle: 7, v9s: 16, knife: 99, he: savedHe, flash: savedFlash, smoke: savedSmoke, pyro: savedPyro };
+  player.reserve = { ak47: 90, fcar: 75, lewis: 141, lh1: 60, m11: 128, p90: 100, shotgun: 24, sa1216: 48, awp: 30, deagle: 35, v9s: 64, knife: 0, he: 0, flash: 0, smoke: 0, pyro: 0 };
   flashBlindTimer = 0;
   $('flashbang-overlay').style.opacity = '0';
   $('death-banner').classList.add('hidden');
@@ -976,8 +978,9 @@ function spawnBot(team, name, secretCheats = []) {
       if (r < 0.48) return 'fcar';
       if (r < 0.6) return 'm11';
       if (r < 0.72) return 'p90';
-      if (r < 0.82) return 'shotgun';
-      if (r < 0.9) return 'deagle';
+      if (r < 0.78) return 'shotgun';
+      if (r < 0.86) return 'sa1216';
+      if (r < 0.93) return 'deagle';
       return 'ak47';
     })(),
     fireCd: 0.6 + Math.random() * 0.6,
@@ -1494,7 +1497,10 @@ function fireWeapon() {
 
   const noRecoil = player.activeCheats.has('norecoil');
   const { eye, dir: baseDir } = getAimRay();
-  const baseSpread = noRecoil ? 0 : (((isAds && w.adsSpread !== undefined) ? w.adsSpread : w.spread) + player.bloom + (player.grounded ? 0 : (w.airSpread ?? 0.04)));
+  const horizSpeed = Math.hypot(player.vel.x, player.vel.z);
+  const moveRatio = (player.grounded && !isAds && !isScoped) ? Math.min(1, Math.max(0, (horizSpeed - 2.0) / 5.8)) : 0;
+  const runSpread = w.id === 'knife' ? 0 : moveRatio * (w.runSpread ?? 0.022);
+  const baseSpread = noRecoil ? 0 : ((((isAds || isScoped) && w.adsSpread !== undefined) ? w.adsSpread : w.spread) + player.bloom + runSpread + (player.grounded ? 0 : (w.airSpread ?? 0.04)));
   const pellets = w.pellets || 1;
   const bigHead = player.activeCheats.has('bighead');
 
@@ -1551,8 +1557,8 @@ function fireWeapon() {
       const startTracer = eye.clone().addScaledVector(dir, 0.7).add(new THREE.Vector3(0, -0.1, 0));
       spawnTracer(startTracer, hitPoint, player.activeCheats.has('aimbot') ? 0xff4444 : 0xffe066);
       if (p === 0) {
-        vfx.triggerMuzzleLight(startTracer, 0xffc857, w.id === 'awp' ? 9.5 : (w.id === 'shotgun' ? 8.8 : ((w.id === 'm11' || w.id === 'v9s') ? 2.4 : (w.id === 'p90' ? 4.2 : (w.id === 'lh1' ? 7.2 : 5.5)))), (w.id === 'm11' || w.id === 'v9s') ? 0.035 : 0.055);
-        vfx.addTrauma(w.id === 'awp' ? 0.34 : (w.id === 'shotgun' ? 0.32 : (w.id === 'lh1' ? 0.16 : (w.id === 'deagle' ? 0.18 : ((w.id === 'm11' || w.id === 'v9s') ? 0.045 : (w.id === 'p90' ? 0.055 : (w.id === 'fcar' ? 0.055 : 0.08)))))));
+        vfx.triggerMuzzleLight(startTracer, 0xffc857, w.id === 'awp' ? 9.5 : (w.id === 'shotgun' ? 8.8 : (w.id === 'sa1216' ? 7.8 : ((w.id === 'm11' || w.id === 'v9s') ? 2.4 : (w.id === 'p90' ? 4.2 : (w.id === 'lh1' ? 7.2 : 5.5))))), (w.id === 'm11' || w.id === 'v9s') ? 0.035 : 0.055);
+        vfx.addTrauma(w.id === 'awp' ? 0.34 : (w.id === 'shotgun' ? 0.32 : (w.id === 'sa1216' ? 0.22 : (w.id === 'lh1' ? 0.16 : (w.id === 'deagle' ? 0.18 : ((w.id === 'm11' || w.id === 'v9s') ? 0.045 : (w.id === 'p90' ? 0.055 : (w.id === 'fcar' ? 0.055 : 0.08))))))));
       }
       if (bestDist < w.range) {
         vfx.spawnImpact(hitPoint, !!hitEnt, hitEnt ? (pellets > 1 ? 3 : 8) : (pellets > 1 ? 3 : 6));
@@ -2518,7 +2524,7 @@ function cycleGrenade() {
   }
 }
 
-const WEAPON_ORDER = ['ak47', 'fcar', 'lewis', 'lh1', 'awp', 'm11', 'p90', 'shotgun', 'deagle', 'v9s', 'knife', 'he', 'flash', 'smoke', 'pyro'];
+const WEAPON_ORDER = ['ak47', 'fcar', 'lewis', 'lh1', 'awp', 'm11', 'p90', 'shotgun', 'sa1216', 'deagle', 'v9s', 'knife', 'he', 'flash', 'smoke', 'pyro'];
 let lastWheelSwap = 0;
 
 window.addEventListener('wheel', (e) => {
