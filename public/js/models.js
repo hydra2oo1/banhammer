@@ -94,6 +94,7 @@ function buildAutoRiggedTemplate(THREE, gltf, team) {
 
   const hipY = 0.90;
   const waistY = 1.00;
+  const chestY = 1.24;
   const kneeY = 0.49;
   const shoulderY = 1.46;
   const neckY = 1.56;
@@ -111,20 +112,21 @@ function buildAutoRiggedTemplate(THREE, gltf, team) {
   const wrLPos = armBand(-1, 0.94, 1.08, 0.44) || new THREE.Vector3(-0.56, 1.02, -0.02);
   const wrRPos = armBand(1, 0.94, 1.08, 0.44) || new THREE.Vector3(0.56, 1.02, -0.02);
 
-  // Store bone layout in parent-local offsets:
-  // 0:hips, 1:spine, 2:head, 3:thighL, 4:shinL, 5:thighR, 6:shinR, 7:upperArmL, 8:forearmL, 9:upperArmR, 10:forearmR
+  // 12-bone humanoid layout (split waist + chest for natural torso twist & lean!):
+  // 0:hips, 1:spine(waist), 2:chest, 3:head, 4:thighL, 5:shinL, 6:thighR, 7:shinR, 8:upperArmL, 9:forearmL, 10:upperArmR, 11:forearmR
   const boneSpecs = [
     { name: 'hips',      parent: -1, pos: [0, hipY, 0] },
     { name: 'spine',     parent: 0,  pos: [0, waistY - hipY, 0] },
-    { name: 'head',      parent: 1,  pos: [0, headY - waistY, 0] },
-    { name: 'thighL',    parent: 0,  pos: [thighLPos.x, hipY - 0.02 - hipY, thighLPos.z] },
-    { name: 'shinL',     parent: 3,  pos: [kneeLPos.x - thighLPos.x, kneeY - (hipY - 0.02), kneeLPos.z - thighLPos.z] },
-    { name: 'thighR',    parent: 0,  pos: [thighRPos.x, hipY - 0.02 - hipY, thighRPos.z] },
-    { name: 'shinR',     parent: 5,  pos: [kneeRPos.x - thighRPos.x, kneeY - (hipY - 0.02), kneeRPos.z - thighRPos.z] },
-    { name: 'upperArmL', parent: 1,  pos: [shLPos.x, shLPos.y - waistY, shLPos.z] },
-    { name: 'forearmL',  parent: 7,  pos: [elLPos.x - shLPos.x, elLPos.y - shLPos.y, elLPos.z - shLPos.z] },
-    { name: 'upperArmR', parent: 1,  pos: [shRPos.x, shRPos.y - waistY, shRPos.z] },
-    { name: 'forearmR',  parent: 9,  pos: [elRPos.x - shRPos.x, elRPos.y - shRPos.y, elRPos.z - shRPos.z] }
+    { name: 'chest',     parent: 1,  pos: [0, chestY - waistY, 0] },
+    { name: 'head',      parent: 2,  pos: [0, headY - chestY, 0] },
+    { name: 'thighL',    parent: 0,  pos: [thighLPos.x, -0.02, thighLPos.z] },
+    { name: 'shinL',     parent: 4,  pos: [kneeLPos.x - thighLPos.x, kneeY - (hipY - 0.02), kneeLPos.z - thighLPos.z] },
+    { name: 'thighR',    parent: 0,  pos: [thighRPos.x, -0.02, thighRPos.z] },
+    { name: 'shinR',     parent: 6,  pos: [kneeRPos.x - thighRPos.x, kneeY - (hipY - 0.02), kneeRPos.z - thighRPos.z] },
+    { name: 'upperArmL', parent: 2,  pos: [shLPos.x, shLPos.y - chestY, shLPos.z] },
+    { name: 'forearmL',  parent: 8,  pos: [elLPos.x - shLPos.x, elLPos.y - shLPos.y, elLPos.z - shLPos.z] },
+    { name: 'upperArmR', parent: 2,  pos: [shRPos.x, shRPos.y - chestY, shRPos.z] },
+    { name: 'forearmR',  parent: 10, pos: [elRPos.x - shRPos.x, elRPos.y - shRPos.y, elRPos.z - shRPos.z] }
   ];
 
   // Compute smooth linear-blend skinning weights (4 influences per vertex)
@@ -156,34 +158,31 @@ function buildAutoRiggedTemplate(THREE, gltf, team) {
       const sh = isLeft ? shLPos : shRPos;
       const el = isLeft ? elLPos : elRPos;
       const wr = isLeft ? wrLPos : wrRPos;
-      const uIdx = isLeft ? 7 : 9;
-      const fIdx = isLeft ? 8 : 10;
+      const uIdx = isLeft ? 8 : 10;
+      const fIdx = isLeft ? 9 : 11;
 
       // Project along shoulder->wrist axis to determine elbow blend cleanly
-      const sx = el.x - sh.x, sy = el.y - sh.y, sz = el.z - sh.z;
-      const sLen = Math.hypot(sx, sy, sz) || 0.25;
       const dEl = ((vx - el.x) * (wr.x - sh.x) + (vy - el.y) * (wr.y - sh.y) + (vz - el.z) * (wr.z - sh.z)) / (Math.hypot(wr.x - sh.x, wr.y - sh.y, wr.z - sh.z) || 0.5);
       const forearmT = smoothstep(-0.075, 0.075, dEl);
-      const spineW = 1 - armBlend;
+      const chestW = 1 - armBlend;
       const upperW = armBlend * (1 - forearmT);
       const foreW = armBlend * forearmT;
-      void sLen;
-      assignWeights(i, [[1, spineW], [uIdx, upperW], [fIdx, foreW]]);
+      assignWeights(i, [[2, chestW], [uIdx, upperW], [fIdx, foreW]]);
       continue;
     }
 
     // Head & neck (clean 100% head above neck so BigHead scales helmet cleanly!)
     if (vy >= neckY - 0.06 && ax < 0.22) {
       const headW = smoothstep(neckY - 0.06, neckY + 0.045, vy);
-      assignWeights(i, [[1, 1 - headW], [2, headW]]);
+      assignWeights(i, [[2, 1 - headW], [3, headW]]);
       continue;
     }
 
     // Legs & pelvis
     if (vy < hipY + 0.07) {
       const isLeft = vx < 0;
-      const thighIdx = isLeft ? 3 : 5;
-      const shinIdx = isLeft ? 4 : 6;
+      const thighIdx = isLeft ? 4 : 6;
+      const shinIdx = isLeft ? 5 : 7;
       const hipToLeg = 1 - smoothstep(hipY - 0.14, hipY + 0.06, vy);
       // Keep midline crotch anchored lightly to hips so legs never split apart
       const midAnchor = vy > hipY - 0.17 ? (1 - smoothstep(0.015, 0.065, ax)) * 0.55 : 0;
@@ -196,9 +195,11 @@ function buildAutoRiggedTemplate(THREE, gltf, team) {
       continue;
     }
 
-    // Torso / waist transition
-    const spineW = smoothstep(waistY - 0.12, waistY + 0.12, vy);
-    assignWeights(i, [[0, 1 - spineW], [1, spineW]]);
+    // Smooth 3-way torso blend: hips -> spine (waist) -> chest (ribcage/shoulders)
+    const hipsW = 1 - smoothstep(waistY - 0.12, waistY + 0.10, vy);
+    const chestW = smoothstep(chestY - 0.12, chestY + 0.12, vy);
+    const spineW = Math.max(0, 1 - hipsW - chestW);
+    assignWeights(i, [[0, hipsW], [1, spineW], [2, chestW]]);
   }
 
   geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skinIndices, 4));
@@ -255,27 +256,28 @@ function attachGlbRigToModel(THREE, model, team) {
   const bones = {
     hips: boneArr[0],
     spine: boneArr[1],
-    head: boneArr[2],
-    thighL: boneArr[3],
-    shinL: boneArr[4],
-    thighR: boneArr[5],
-    shinR: boneArr[6],
-    upperArmL: boneArr[7],
-    forearmL: boneArr[8],
-    upperArmR: boneArr[9],
-    forearmR: boneArr[10]
+    chest: boneArr[2],
+    head: boneArr[3],
+    thighL: boneArr[4],
+    shinL: boneArr[5],
+    thighR: boneArr[6],
+    shinR: boneArr[7],
+    upperArmL: boneArr[8],
+    forearmL: boneArr[9],
+    upperArmR: boneArr[10],
+    forearmR: boneArr[11]
   };
 
-  // Real tactical weapon mounted on spine at shoulder/chest height pointing downrange (-Z)
+  // Real tactical weapon mounted on chest at shoulder height pointing downrange (-Z)
   const glbGun = buildWeaponProp(THREE, team === 'CT' ? 'fcar' : 'ak47');
   glbGun.scale.setScalar(0.95);
-  glbGun.position.set(0.14, 0.34, -0.34);
-  bones.spine.add(glbGun);
+  glbGun.position.set(0.14, 0.12, -0.34);
+  bones.chest.add(glbGun);
 
   // Move C4 bomb pack onto GLB back if present
   if (model.bombPack) {
-    model.bombPack.position.set(0, 0.30, 0.22);
-    bones.spine.add(model.bombPack);
+    model.bombPack.position.set(0, 0.08, 0.22);
+    bones.chest.add(model.bombPack);
   }
 
   model.group.add(glbRoot);
@@ -3791,6 +3793,8 @@ export function animateCharacter(model, {
   targetYaw = 0,
   pitch = 0,
   speed = 0,
+  moveVx = 0,
+  moveVz = 0,
   dt = 0.016,
   time = 0,
   crouch = false,
@@ -3800,16 +3804,43 @@ export function animateCharacter(model, {
   const st = model.animState;
   const clampDt = Math.min(0.06, dt);
 
-  // Smooth shortest-path body turning: head/shoulders lead, hips catch up underneath!
-  const yawDiff = wrapAngle(targetYaw - st.facingYaw);
-  const absYaw = Math.abs(yawDiff);
-  const turnRate = speed > 1.0 ? 11.5 : 8.5;
-  st.facingYaw = wrapAngle(st.facingYaw + yawDiff * Math.min(1, clampDt * turnRate));
+  // Decoupled lower-body vs upper-body yaw (CS-style!):
+  // - While standing still, hips lag behind aim up to ~62 deg so the waist/chest visibly twist first.
+  // - While strafing/running, hips align toward the movement direction (clamped within ±55 deg of aim).
+  let desiredHipYaw = targetYaw;
+  const moveMag = Math.hypot(moveVx, moveVz);
+  if (speed > 0.35 && moveMag > 0.0005 && spinAngle === null) {
+    let moveYaw = Math.atan2(-moveVx, -moveVz);
+    let relMove = wrapAngle(moveYaw - targetYaw);
+    // Backpedal smoothly if moving backward relative to aim
+    if (Math.abs(relMove) > Math.PI * 0.58) {
+      moveYaw = wrapAngle(moveYaw + Math.PI);
+      relMove = wrapAngle(moveYaw - targetYaw);
+    }
+    const clampedLegOffset = Math.max(-0.96, Math.min(0.96, relMove));
+    desiredHipYaw = wrapAngle(targetYaw + clampedLegOffset);
+  }
 
-  const desiredTwist = Math.max(-0.56, Math.min(0.56, yawDiff * 0.95));
-  const desiredLean = Math.max(-0.18, Math.min(0.18, -yawDiff * 0.34));
-  st.turnTwist += (desiredTwist - st.turnTwist) * Math.min(1, clampDt * 12);
-  st.turnLean += (desiredLean - st.turnLean) * Math.min(1, clampDt * 10);
+  const hipDelta = wrapAngle(desiredHipYaw - st.facingYaw);
+  const absHipDelta = Math.abs(hipDelta);
+  const legTurnRate = speed > 0.5 ? 6.2 : (absHipDelta > 1.05 ? 6.8 : 3.4);
+  st.facingYaw = wrapAngle(st.facingYaw + hipDelta * Math.min(1, clampDt * legTurnRate));
+
+  // Clamp max hip lag so the character never twists their spine backward during quick 180s
+  let aimDelta = wrapAngle(targetYaw - st.facingYaw);
+  const maxTwist = 1.08;
+  if (aimDelta > maxTwist) {
+    st.facingYaw = wrapAngle(targetYaw - maxTwist);
+    aimDelta = maxTwist;
+  } else if (aimDelta < -maxTwist) {
+    st.facingYaw = wrapAngle(targetYaw + maxTwist);
+    aimDelta = -maxTwist;
+  }
+
+  const absYaw = Math.abs(aimDelta);
+  const desiredLean = Math.max(-0.22, Math.min(0.22, -hipDelta * 0.28));
+  st.turnTwist += (aimDelta - st.turnTwist) * Math.min(1, clampDt * 18);
+  st.turnLean += (desiredLean - st.turnLean) * Math.min(1, clampDt * 9);
 
   if (spinAngle !== null) {
     model.group.rotation.y = spinAngle;
@@ -3834,11 +3865,11 @@ export function animateCharacter(model, {
     st.phase += speed * clampDt * 2.05;
   }
 
-  // Turn-in-place foot shuffle when rotating while standing still (no gliding feet!)
-  const wantsShuffle = grounded && st.blend < 0.22 && absYaw > 0.12 && spinAngle === null;
-  st.shuffleBlend += ((wantsShuffle ? Math.min(1, absYaw * 1.4) : 0) - st.shuffleBlend) * Math.min(1, clampDt * 10);
+  // Turn-in-place foot shuffle when twisting hips while standing still (no gliding feet!)
+  const wantsShuffle = grounded && st.blend < 0.22 && (absHipDelta > 0.16 || absYaw > 0.55) && spinAngle === null;
+  st.shuffleBlend += ((wantsShuffle ? Math.min(1, Math.max(absHipDelta, absYaw * 0.6) * 1.4) : 0) - st.shuffleBlend) * Math.min(1, clampDt * 10);
   if (wantsShuffle) {
-    st.shufflePhase += Math.max(4.5, absYaw * 14) * clampDt;
+    st.shufflePhase += Math.max(4.5, Math.max(absHipDelta, absYaw * 0.6) * 12) * clampDt;
   }
 
   const s = Math.sin(st.phase);
@@ -3849,24 +3880,24 @@ export function animateCharacter(model, {
 
   // Idle breathing & subtle ready-stance sway
   const idleFactor = 1 - st.blend;
-  const breath = Math.sin(time * 2.1) * 0.018 * idleFactor;
-  const idleSway = Math.sin(time * 1.05) * 0.014 * idleFactor;
+  const breath = Math.sin(time * 2.1) * 0.024 * idleFactor;
+  const idleSway = Math.sin(time * 1.05) * 0.018 * idleFactor;
 
   // Pitch tracking shared by head, arms & weapon so whole upper body aims cohesively!
   const aimPitch = Math.max(-0.55, Math.min(0.55, pitch * 0.72));
 
-  // Auto-rigged GLB character skeletal animation (two-handed tactical rifle stance!)
+  // Auto-rigged 12-bone GLB character skeletal animation (decoupled waist + chest + natural rifle sway!)
   if (model.isGLB && model.glbBones) {
     const b = model.glbBones;
     const walkBounce = absS * 0.075 * st.blend;
-    const shuffleBounce = Math.abs(shS) * 0.02 * st.shuffleBlend;
+    const shuffleBounce = Math.abs(shS) * 0.022 * st.shuffleBlend;
     const squatDrop = st.landSquat * 0.14;
-    b.hips.position.y = (model.glbBaseHipY || 0.9) - st.crouchBlend * 0.28 + walkBounce + shuffleBounce + breath - squatDrop;
-    b.hips.position.x = s * 0.026 * st.blend + idleSway;
-    b.hips.rotation.set(0, -s * 0.14 * st.blend + shS * 0.08 * st.shuffleBlend, -s * 0.04 * st.blend + st.turnLean * 0.28);
+    b.hips.position.y = (model.glbBaseHipY || 0.9) - st.crouchBlend * 0.28 + walkBounce + shuffleBounce + breath * 0.75 - squatDrop;
+    b.hips.position.x = s * 0.028 * st.blend + idleSway;
+    b.hips.rotation.set(0, -s * 0.15 * st.blend + shS * 0.10 * st.shuffleBlend, -s * 0.045 * st.blend + st.turnLean * 0.28);
 
     const strideAmp = 0.72 * st.blend;
-    const shuffleAmp = 0.22 * st.shuffleBlend;
+    const shuffleAmp = 0.24 * st.shuffleBlend;
     const squatKnee = st.landSquat * 0.55;
     // Right-handed X axis: +X swings leg/arm forward (-Z), -X bends knee backward (+Z)
     b.thighL.rotation.set(s * strideAmp + shS * shuffleAmp + st.crouchBlend * 0.54 + st.airBlend * 0.36 + squatKnee * 0.45, 0, -0.02 * st.blend);
@@ -3874,27 +3905,44 @@ export function animateCharacter(model, {
     b.shinL.rotation.set(-Math.max(0, -c) * 0.86 * st.blend - Math.max(0, shC) * 0.38 * st.shuffleBlend - st.crouchBlend * 0.86 - st.airBlend * 0.68 - squatKnee, 0, 0);
     b.shinR.rotation.set(-Math.max(0, c) * 0.86 * st.blend - Math.max(0, -shC) * 0.38 * st.shuffleBlend - st.crouchBlend * 0.86 - st.airBlend * 0.36 - squatKnee, 0, 0);
 
-    const forwardLean = 0.14 * st.blend + st.crouchBlend * 0.20 + st.landSquat * 0.12;
-    const torsoTwist = s * 0.11 * st.blend + st.turnTwist;
-    const torsoRoll = st.turnLean * 0.7 + s * 0.03 * st.blend;
-    b.spine.rotation.set(-forwardLean, torsoTwist, torsoRoll);
+    // Split aim twist & athletic lean across lower waist (40%) + upper chest (60%)!
+    const liveAimTwist = spinAngle !== null ? 0 : aimDelta;
+    const forwardLean = 0.16 * st.blend + st.crouchBlend * 0.22 + st.landSquat * 0.14;
+    const counterTwist = s * 0.16 * st.blend;
+    const torsoRoll = st.turnLean * 0.8 + s * 0.04 * st.blend;
 
-    const armBob = Math.sin(st.phase * 2) * 0.02 * st.blend + breath * 0.8;
-    // Pull A-pose arms forward (-Z) and inward to grip the rifle naturally
-    b.upperArmR.rotation.set(1.06 + aimPitch * 0.72 + armBob, 0.10, -0.36);
-    b.forearmR.rotation.set(0.42, 0.18, -0.22);
-    b.upperArmL.rotation.set(1.02 + aimPitch * 0.72 + armBob, -0.28, 0.54);
-    b.forearmL.rotation.set(0.48, -0.58, 0.20);
+    b.spine.rotation.set(
+      -forwardLean * 0.38 - breath * 0.35,
+      liveAimTwist * 0.40 + counterTwist * 0.45,
+      torsoRoll * 0.40
+    );
+    b.chest.rotation.set(
+      -forwardLean * 0.62 + aimPitch * 0.18 - breath * 1.15,
+      liveAimTwist * 0.60 + counterTwist * 0.55 + Math.sin(time * 0.9) * 0.02 * idleFactor,
+      torsoRoll * 0.60
+    );
+
+    const armBob = Math.sin(st.phase * 2) * 0.032 * st.blend + breath * 1.25;
+    const armCounterYaw = -s * 0.065 * st.blend;
+    const elbowFlex = Math.sin(st.phase * 2 - 0.6) * 0.045 * st.blend + breath * 0.6;
+    const turnArmLag = Math.max(-0.18, Math.min(0.18, -hipDelta * 0.12));
+
+    // Pull A-pose arms forward (-Z) and inward with subtle stride swing, elbow flex & turn lag!
+    b.upperArmR.rotation.set(1.06 + aimPitch * 0.62 + armBob, 0.10 + armCounterYaw + turnArmLag, -0.36 - s * 0.025 * st.blend);
+    b.forearmR.rotation.set(0.42 + elbowFlex, 0.18, -0.22);
+    b.upperArmL.rotation.set(1.02 + aimPitch * 0.62 + armBob * 1.1, -0.28 + armCounterYaw * 0.8 + turnArmLag, 0.54 + s * 0.025 * st.blend);
+    b.forearmL.rotation.set(0.48 + elbowFlex * 0.9, -0.58, 0.20);
 
     if (model.glbGun) {
-      model.glbGun.position.y = 0.34 + armBob * 0.6;
-      model.glbGun.rotation.set(aimPitch * 0.82 + forwardLean * 0.55, 0, -torsoRoll * 0.25);
+      model.glbGun.position.y = 0.12 + armBob * 0.7;
+      model.glbGun.position.x = 0.14 + s * 0.012 * st.blend;
+      model.glbGun.rotation.set(aimPitch * 0.66 + forwardLean * 0.52, turnArmLag * 0.7 + armCounterYaw * 0.5, -torsoRoll * 0.25);
     }
 
-    const idleHeadYaw = Math.sin(time * 0.7) * 0.07 * idleFactor * (absYaw < 0.08 ? 1 : 0);
+    const idleHeadYaw = Math.sin(time * 0.7) * 0.09 * idleFactor * (absYaw < 0.12 ? 1 : 0);
     b.head.rotation.set(
-      Math.max(-0.55, Math.min(0.55, pitch * 0.75 + forwardLean * 0.4)),
-      st.turnTwist * 0.55 + idleHeadYaw,
+      Math.max(-0.55, Math.min(0.55, pitch * 0.72 + forwardLean * 0.35 - aimPitch * 0.18)),
+      Math.max(-0.35, Math.min(0.35, (st.turnTwist - aimDelta) * 0.35)) + idleHeadYaw - counterTwist * 0.35,
       -torsoRoll * 0.35
     );
     return;
