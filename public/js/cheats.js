@@ -1,4 +1,4 @@
-// Catalog of 12 downloadable cheats from http://h4x-underground.2004
+// Catalog of 13 downloadable cheats from http://h4x-underground.2004
 export const CHEATS = [
   {
     id: 'bhop',

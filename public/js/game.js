@@ -168,7 +168,7 @@ const SHOP_ITEMS = [
   { id: 'smoke',     category: 'GRENADES',            type: 'grenade',name: 'Smoke Grenade',         price: 300,  desc: 'Thick billowing smoke cloud that blocks vision & bots for 14s! [4]' },
   { id: 'pyro',      category: 'GRENADES',            type: 'grenade',name: 'Pyro Grenade',          price: 400,  desc: 'Shatters on impact into a burning fire pool (~37 DPS, 7.5s)! [4]' },
   { id: 'defusekit', category: 'GEAR',                type: 'gear',   name: 'Defuse Kit (CT)',       price: 400,  desc: 'Cuts C4 defuse time from 4.5s down to 2.5s!' },
-  { id: 'armor',     category: 'GEAR',                type: 'gear',   name: 'Kevlar + Helmet',       price: 800,  desc: '100 Armor. Absorbs 45% of standard bullet damage.' }
+  { id: 'armor',     category: 'GEAR',                type: 'gear',   name: 'Kevlar + Helmet',       price: 800,  desc: '100 Armor. Absorbs 20–50% of bullet damage depending on weapon (0% vs AWP).' }
 ];
 
 // Tracers routed through pooled VFX manager
@@ -246,6 +246,7 @@ const entities = new Map(); // id -> entity
 // Match scores, Bomb Defusal round state & customizable Lobby settings
 const PLANT_DURATION = 3.0;
 const DEFUSE_DURATION = 4.5;
+const DEFUSE_KIT_DURATION = 2.5;
 
 const DEFAULT_LOBBY_SETTINGS = {
   mapId: 'overpass',
@@ -329,6 +330,7 @@ const DEFAULT_BINDS = {
   crouch: 'ControlLeft',
   reload: 'KeyR',
   interact: 'KeyE',
+  drop: 'KeyQ',
   browser: 'KeyB',
   buy: 'KeyG',
   cheatMenu: 'KeyC',
@@ -346,7 +348,8 @@ const BIND_LABELS = {
   walk: 'Walk (Slow)',
   crouch: 'Crouch',
   reload: 'Reload',
-  interact: 'Plant / Defuse C4',
+  interact: 'Pickup / Plant / Defuse',
+  drop: 'Drop Weapon',
   browser: 'Hacks & Buy',
   buy: 'Weapon Buy Menu',
   cheatMenu: 'Quick Cheat Menu',
@@ -659,14 +662,13 @@ function undoLastBuy() {
     if (entry.type === 'weapon') {
       player.ownedWeapons.delete(entry.id);
       if (player.weapon === entry.id) {
-        switchWeapon(entry.id === 'deagle' ? 'v9s' : (player.ownedWeapons.has('deagle') ? 'deagle' : 'v9s'));
+        switchWeapon(getBestFallbackWeapon());
       }
     } else if (entry.type === 'grenade') {
       player.ammo[entry.id] = 0;
       player.ownedWeapons.delete(entry.id);
       if (player.weapon === entry.id) {
-        const ownedPrimary = PRIMARY_WEAPONS.find(id => player.ownedWeapons.has(id));
-        switchWeapon(ownedPrimary || 'deagle');
+        switchWeapon(getBestFallbackWeapon());
       }
     } else if (entry.id === 'armor') {
       player.armor = entry.prevArmor ?? 0;
@@ -733,7 +735,7 @@ function renderBuyMenu() {
           return;
         }
         if (slotFull) {
-          addChat('WARN', `Primary slot full! You can only carry 1 gun besides the Desert Eagle (${WEAPONS[ownedPrimary].name}).`, 'WARN');
+          addChat('WARN', `Primary slot full! You can only carry 1 primary weapon besides your sidearm (${WEAPONS[ownedPrimary].name}).`, 'WARN');
           return;
         }
         if (!canAfford) return;
@@ -942,6 +944,9 @@ function respawnLocal() {
   const savedFlash = player.ammo.flash || 0;
   const savedSmoke = player.ammo.smoke || 0;
   const savedPyro = player.ammo.pyro || 0;
+  if (!player.ownedWeapons.has('v9s')) {
+    player.ownedWeapons.add('v9s');
+  }
   player.ammo = { ak47: 30, fcar: 25, lewis: 47, lh1: 15, m11: 32, p90: 50, shotgun: 2, sa1216: 16, awp: 10, deagle: 7, v9s: 16, knife: 99, he: savedHe, flash: savedFlash, smoke: savedSmoke, pyro: savedPyro };
   player.reserve = { ak47: 90, fcar: 75, lewis: 141, lh1: 60, m11: 128, p90: 100, shotgun: 24, sa1216: 48, awp: 30, deagle: 35, v9s: 64, knife: 0, he: 0, flash: 0, smoke: 0, pyro: 0 };
   flashBlindTimer = 0;
@@ -968,6 +973,7 @@ function spawnBot(team, name, secretCheats = []) {
     pitch: 0,
     hp: 100,
     armor: Math.random() < 0.65 ? 100 : 0,
+    hasDefuseKit: team === 'CT' && Math.random() < 0.5,
     alive: true,
     banned: false,
     weapon: (() => {
@@ -1114,8 +1120,289 @@ function getAimRay() {
 const activeGrenades = [];
 const activeSmokes = [];
 const activeFires = [];
+const droppedWeapons = [];
+const DROPPED_WEAPON_RADIUS = 2.6;
+const MAX_DROPPED_WEAPONS = 24;
+let dropSeq = 0;
+let isBombInteractAvailable = false;
 let flashBlindTimer = 0;
 let flashMaxDur = 1.0;
+
+function isDroppableWeapon(weaponId) {
+  return !!WEAPONS[weaponId] && weaponId !== 'knife';
+}
+
+function isDeathDropWeapon(weaponId) {
+  return !!WEAPONS[weaponId] && (PRIMARY_WEAPONS.includes(weaponId) || weaponId === 'deagle');
+}
+
+function getBestFallbackWeapon() {
+  const ownedPrimary = PRIMARY_WEAPONS.find(id => player.ownedWeapons.has(id));
+  if (ownedPrimary) return ownedPrimary;
+  if (player.ownedWeapons.has('deagle')) return 'deagle';
+  if (player.ownedWeapons.has('v9s')) return 'v9s';
+  const ownedNade = GRENADE_IDS.find(id => player.ownedWeapons.has(id) && (player.ammo[id] || 0) > 0);
+  if (ownedNade) return ownedNade;
+  return 'knife';
+}
+
+function disposeDroppedWeaponGroup(group) {
+  scene.remove(group);
+  group.traverse((obj) => {
+    if (obj.geometry) obj.geometry.dispose();
+    if (obj.material) {
+      if (Array.isArray(obj.material)) obj.material.forEach(m => m.dispose());
+      else obj.material.dispose();
+    }
+  });
+}
+
+function removeDroppedWeaponById(id) {
+  const idx = droppedWeapons.findIndex(d => d.id === id);
+  if (idx === -1) return null;
+  const [item] = droppedWeapons.splice(idx, 1);
+  disposeDroppedWeaponGroup(item.group);
+  return item;
+}
+
+function clearDroppedWeapons() {
+  while (droppedWeapons.length > 0) {
+    const item = droppedWeapons.pop();
+    disposeDroppedWeaponGroup(item.group);
+  }
+}
+
+function spawnDroppedWeapon(weaponId, pos, ammo = null, reserve = null, dropId = null, broadcast = true, vel = null) {
+  if (!isDroppableWeapon(weaponId)) return null;
+  const w = WEAPONS[weaponId];
+  const id = dropId || `wd_${net.id || 'solo'}_${Date.now().toString(36)}_${++dropSeq}`;
+  if (droppedWeapons.some(d => d.id === id)) return null;
+
+  const finalAmmo = ammo !== null ? Math.max(0, Math.min(w.mag, ammo)) : w.mag;
+  const finalReserve = reserve !== null ? Math.max(0, Math.min(w.reserve, reserve)) : w.reserve;
+
+  while (droppedWeapons.length >= MAX_DROPPED_WEAPONS) {
+    const oldest = droppedWeapons.shift();
+    disposeDroppedWeaponGroup(oldest.group);
+  }
+
+  const group = new THREE.Group();
+  const baseFloor = getFloorHeight(pos.x, pos.z, 0.25, (pos.y || 0) + 0.6);
+  const startY = Math.max(baseFloor, pos.y || 0) + 0.28;
+  group.position.set(pos.x, startY, pos.z);
+
+  const weaponMesh = buildWeaponProp(THREE, weaponId);
+  const isNade = GRENADE_IDS.includes(weaponId);
+  const scale = isNade
+    ? 1.55
+    : (SECONDARY_WEAPONS.includes(weaponId) ? 1.45 : (weaponId === 'awp' || weaponId === 'lh1' ? 1.0 : 1.15));
+  weaponMesh.scale.setScalar(scale);
+  weaponMesh.position.y = 0.26;
+  weaponMesh.rotation.z = isNade ? 0.1 : Math.PI * 0.14;
+  group.add(weaponMesh);
+
+  const ringColor = weaponId === 'awp'
+    ? 0xffc83b
+    : weaponId === 'he'
+      ? 0x7cb342
+      : weaponId === 'flash'
+        ? 0xf5f5dc
+        : weaponId === 'smoke'
+          ? 0xb0bec5
+          : weaponId === 'pyro'
+            ? 0xff7043
+            : (SECONDARY_WEAPONS.includes(weaponId) ? 0xb8d4f2 : 0x5ee6ff);
+  const ringMat = new THREE.MeshBasicMaterial({
+    color: ringColor,
+    transparent: true,
+    opacity: 0.42,
+    side: THREE.DoubleSide,
+    depthWrite: false
+  });
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.56, 20), ringMat);
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.y = -0.22;
+  group.add(ring);
+
+  scene.add(group);
+
+  const dropVel = vel
+    ? { x: vel.x, y: vel.y, z: vel.z }
+    : { x: (Math.random() - 0.5) * 2.2, y: 2.8, z: (Math.random() - 0.5) * 2.2 };
+
+  const item = {
+    id,
+    weaponId,
+    ammo: finalAmmo,
+    reserve: finalReserve,
+    pos: group.position.clone(),
+    group,
+    weaponMesh,
+    ring,
+    ringMat,
+    phase: Math.random() * Math.PI * 2,
+    age: 0,
+    grounded: false,
+    vel: dropVel
+  };
+  droppedWeapons.push(item);
+
+  if (broadcast && net.connected) {
+    net.send({
+      type: 'round_event',
+      event: 'weapon_drop',
+      data: { id, weaponId, x: pos.x, y: pos.y || 0, z: pos.z, ammo: finalAmmo, reserve: finalReserve, vx: dropVel.x, vy: dropVel.y, vz: dropVel.z }
+    });
+  }
+  return item;
+}
+
+function updateDroppedWeapons(dt) {
+  const lim = MAP_HALF - 2.0;
+  for (let i = 0; i < droppedWeapons.length; i++) {
+    const d = droppedWeapons[i];
+    d.age += dt;
+    if (!d.grounded) {
+      d.vel.y -= 18 * dt;
+      d.pos.x = Math.max(-lim, Math.min(lim, d.pos.x + d.vel.x * dt));
+      d.pos.z = Math.max(-lim, Math.min(lim, d.pos.z + d.vel.z * dt));
+      d.pos.y += d.vel.y * dt;
+      const floorY = getFloorHeight(d.pos.x, d.pos.z, 0.25, d.pos.y + 0.5) + 0.26;
+      if (d.pos.y <= floorY) {
+        d.pos.y = floorY;
+        d.vel.y = 0;
+        d.vel.x *= 0.2;
+        d.vel.z *= 0.2;
+        d.grounded = true;
+      }
+      d.group.position.copy(d.pos);
+    }
+    d.weaponMesh.rotation.y += dt * 1.15;
+    d.weaponMesh.position.y = 0.24 + Math.sin(animClock * 2.8 + d.phase) * 0.055;
+    d.ringMat.opacity = 0.28 + Math.sin(animClock * 3.6 + d.phase) * 0.14;
+  }
+}
+
+function getNearbyDroppedWeapon() {
+  if (!player.alive || player.banned || droppedWeapons.length === 0) return null;
+  let best = null;
+  let bestDist = DROPPED_WEAPON_RADIUS;
+  for (let i = 0; i < droppedWeapons.length; i++) {
+    const d = droppedWeapons[i];
+    if (Math.abs(player.pos.y - (d.pos.y - 0.26)) > 1.8) continue;
+    const dist = Math.hypot(player.pos.x - d.pos.x, player.pos.z - d.pos.z);
+    if (dist >= bestDist) continue;
+
+    const w = WEAPONS[d.weaponId];
+    const isPrimary = PRIMARY_WEAPONS.includes(d.weaponId);
+    const isNade = GRENADE_IDS.includes(d.weaponId);
+    const ownedSame = isNade
+      ? (player.ownedWeapons.has(d.weaponId) && (player.ammo[d.weaponId] || 0) > 0)
+      : player.ownedWeapons.has(d.weaponId);
+    const ammoOnly = !isNade && ownedSame && (player.ammo[d.weaponId] < w.mag || player.reserve[d.weaponId] < w.reserve);
+    if (ownedSame && !ammoOnly) continue;
+
+    const swapWeaponId = (!ownedSame && isPrimary)
+      ? (PRIMARY_WEAPONS.find(id => player.ownedWeapons.has(id)) || null)
+      : null;
+
+    bestDist = dist;
+    best = { item: d, swapWeaponId, ammoOnly };
+  }
+  return best;
+}
+
+function tryPickupDroppedWeapon() {
+  const candidate = getNearbyDroppedWeapon();
+  if (!candidate) return false;
+  const { item, swapWeaponId, ammoOnly } = candidate;
+  const w = WEAPONS[item.weaponId];
+
+  // Remove locally & notify multiplayer room
+  removeDroppedWeaponById(item.id);
+  if (net.connected) {
+    net.send({ type: 'round_event', event: 'weapon_pickup', data: { id: item.id } });
+  }
+
+  if (ammoOnly) {
+    const needMag = w.mag - player.ammo[item.weaponId];
+    const takeMag = Math.min(needMag, item.ammo);
+    const leftover = (item.ammo - takeMag) + item.reserve;
+    player.ammo[item.weaponId] += takeMag;
+    player.reserve[item.weaponId] = Math.min(w.reserve, player.reserve[item.weaponId] + leftover);
+    sound.playToggle(true);
+    addChat('SYS', `[LOOT] Took ${w.name} ammo!`, 'SYS');
+    return true;
+  }
+
+  // Drop existing primary weapon if swapping
+  if (swapWeaponId) {
+    const oldAmmo = player.ammo[swapWeaponId] ?? WEAPONS[swapWeaponId].mag;
+    const oldReserve = player.reserve[swapWeaponId] ?? WEAPONS[swapWeaponId].reserve;
+    player.ownedWeapons.delete(swapWeaponId);
+    const fwd = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
+    const dropPos = player.pos.clone().addScaledVector(fwd, 0.85);
+    spawnDroppedWeapon(swapWeaponId, dropPos, oldAmmo, oldReserve, null, true, {
+      x: fwd.x * 2.6,
+      y: 2.9,
+      z: fwd.z * 2.6
+    });
+  }
+
+  const isNade = GRENADE_IDS.includes(item.weaponId);
+  player.ownedWeapons.add(item.weaponId);
+  player.ammo[item.weaponId] = isNade ? 1 : item.ammo;
+  player.reserve[item.weaponId] = isNade ? 0 : item.reserve;
+  switchWeapon(item.weaponId);
+  sound.playToggle(true);
+  addChat(
+    'SYS',
+    isNade
+      ? `[LOOT] Picked up ${w.name}!`
+      : swapWeaponId
+        ? `[LOOT] Swapped ${WEAPONS[swapWeaponId].name} → ${w.name} (${item.ammo}/${item.reserve})`
+        : `[LOOT] Picked up ${w.name} (${item.ammo}/${item.reserve})!`,
+    'SYS'
+  );
+  return true;
+}
+
+function dropCurrentWeapon() {
+  if (!player.alive || player.banned) return false;
+  const wId = player.weapon;
+  if (!isDroppableWeapon(wId)) {
+    addChat('WARN', `Can't drop your ${WEAPONS[wId]?.name || 'knife'}!`, 'WARN');
+    return false;
+  }
+  const w = WEAPONS[wId];
+  const isNade = GRENADE_IDS.includes(wId);
+  const curAmmo = isNade ? 1 : (player.ammo[wId] ?? w.mag);
+  const curReserve = isNade ? 0 : (player.reserve[wId] ?? w.reserve);
+  if (isNade && (player.ammo[wId] || 0) <= 0) return false;
+
+  player.ownedWeapons.delete(wId);
+  if (isNade) player.ammo[wId] = 0;
+
+  const fwd = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
+  const dropPos = player.pos.clone().addScaledVector(fwd, 0.75);
+  dropPos.y = (player.pos.y || 0) + 0.9;
+  spawnDroppedWeapon(wId, dropPos, curAmmo, curReserve, null, true, {
+    x: fwd.x * 5.2,
+    y: 2.6 + Math.max(-1.0, Math.min(2.2, player.pitch * 3.0)),
+    z: fwd.z * 5.2
+  });
+
+  switchWeapon(getBestFallbackWeapon());
+  sound.playToggle(false);
+  addChat(
+    'SYS',
+    isNade
+      ? `[DROP] Dropped ${w.name}!`
+      : `[DROP] Dropped ${w.name} (${curAmmo}/${curReserve})!`,
+    'SYS'
+  );
+  return true;
+}
 
 function spawnFirePool(pos, ownerId, ownerName, ownerTeam) {
   // Smoke puts out pyro fire (classic CS interaction!)
@@ -1473,7 +1760,7 @@ function fireWeapon() {
       });
     }
     if (!hasInfAmmo) {
-      switchWeapon(PRIMARY_WEAPONS.find(id => player.ownedWeapons.has(id)) || (player.ownedWeapons.has('deagle') ? 'deagle' : 'v9s'));
+      switchWeapon(getBestFallbackWeapon());
     } else {
       player.fireCd = 0.45;
     }
@@ -1741,6 +2028,7 @@ function startNewRound(increment = false) {
     scene.remove(f.group);
     f.flames.forEach(fl => { fl.mesh.geometry.dispose(); fl.mesh.material.dispose(); });
   }
+  clearDroppedWeapons();
 
   $('round-banner').classList.add('hidden');
   $('bomb-banner').classList.add('hidden');
@@ -1765,6 +2053,7 @@ function startNewRound(increment = false) {
       if (ent.model.animState) ent.model.animState.facingYaw = ent.yaw;
       ent.hp = 100;
       ent.armor = Math.random() < 0.65 ? 100 : 0;
+      ent.hasDefuseKit = ent.team === 'CT' && Math.random() < 0.5;
       ent.alive = true;
       ent.model.group.visible = true;
       ent.respawnTimer = 0;
@@ -1917,6 +2206,9 @@ function damageEntity(victim, dmg, attacker, weaponId, hs) {
     if (bomb.state === 'carried' && bomb.carrierId === victim.id) {
       dropBombAt(victim.pos);
     }
+    if (victim.isBot && isDeathDropWeapon(victim.weapon)) {
+      spawnDroppedWeapon(victim.weapon, victim.pos);
+    }
 
     const sus = attacker.activeCheats && (attacker.activeCheats.has('spinbot') || attacker.activeCheats.has('aimbot') || (attacker.activeCheats.has('wallhack') && hs));
     attacker.kills++;
@@ -1980,11 +2272,20 @@ function damageLocal(dmg, attackerName, attackerId, attackerTeam, weaponId, hs, 
       dropBombAt(player.pos);
     }
 
+    // Drop the player's primary weapon (or bought Deagle) with remaining ammo
+    const dropWeaponId = PRIMARY_WEAPONS.includes(player.weapon)
+      ? player.weapon
+      : (PRIMARY_WEAPONS.find(id => player.ownedWeapons.has(id)) || (player.ownedWeapons.has('deagle') ? 'deagle' : null));
+    if (dropWeaponId) {
+      spawnDroppedWeapon(dropWeaponId, player.pos, player.ammo[dropWeaponId], player.reserve[dropWeaponId]);
+    }
+
     // CS-style: lose primary weapon & bought Deagle on death, revert to free V9S
     for (const id of PRIMARY_WEAPONS) {
       player.ownedWeapons.delete(id);
     }
     player.ownedWeapons.delete('deagle');
+    player.ownedWeapons.add('v9s');
     if (PRIMARY_WEAPONS.includes(player.weapon) || player.weapon === 'deagle') {
       player.weapon = 'v9s';
       updateViewmodelMesh('v9s');
@@ -2508,6 +2809,10 @@ window.addEventListener('keydown', (e) => {
     }
   } else if (e.code === binds.reload) {
     startReload();
+  } else if (e.code === binds.interact && !e.repeat && !isBombInteractAvailable && !browserOpen && !cheatMenuOpen && !scoreboardOpen && !chatOpen && !trialActive && !settingsOpen) {
+    tryPickupDroppedWeapon();
+  } else if (e.code === binds.drop && !e.repeat && !browserOpen && !cheatMenuOpen && !scoreboardOpen && !chatOpen && !trialActive && !settingsOpen) {
+    dropCurrentWeapon();
   } else if (e.code === 'KeyF' && player.alive && !player.banned && player.reloading <= 0 && !isScoped && !isAds) {
     inspectAnim = 0.001;
   } else if (e.key === '1') equipPrimary();
@@ -2528,7 +2833,9 @@ function equipPrimary() {
 }
 
 function equipSecondary() {
-  switchWeapon(player.ownedWeapons.has('deagle') ? 'deagle' : 'v9s');
+  if (player.ownedWeapons.has('deagle')) switchWeapon('deagle');
+  else if (player.ownedWeapons.has('v9s')) switchWeapon('v9s');
+  else addChat('WARN', `No secondary weapon owned! Press [G] to buy one.`, 'WARN');
 }
 
 const GRENADE_IDS = ['he', 'flash', 'smoke', 'pyro'];
@@ -3262,6 +3569,18 @@ net.on('round_event', (msg) => {
       d.ownerId, d.ownerName || 'Player', d.ownerTeam || 'T', d.grenadeType || 'he'
     );
     sound.playPinPull();
+  } else if (msg.event === 'weapon_drop') {
+    spawnDroppedWeapon(
+      d.weaponId,
+      new THREE.Vector3(d.x, d.y || 0, d.z),
+      d.ammo,
+      d.reserve,
+      d.id,
+      false,
+      (typeof d.vx === 'number') ? { x: d.vx, y: d.vy, z: d.vz } : null
+    );
+  } else if (msg.event === 'weapon_pickup') {
+    removeDroppedWeaponById(d.id);
   } else if (msg.event === 'new_round') {
     roundNum = d.roundNum ?? roundNum;
     scoreCT = d.scoreCT ?? scoreCT;
@@ -3636,7 +3955,8 @@ function updateBots(dt) {
     const canBotDefuse = bot.team === 'CT' && bomb.state === 'planted' && distToPlanted < 2.6 && Math.abs(bot.pos.y - bomb.pos.y) < 1.6 && !target;
     if (canBotDefuse) {
       botDefuseProgress += dt;
-      if (botDefuseProgress >= DEFUSE_DURATION) {
+      const reqBotDefuse = bot.hasDefuseKit ? DEFUSE_KIT_DURATION : DEFUSE_DURATION;
+      if (botDefuseProgress >= reqBotDefuse) {
         botDefuseProgress = 0;
         bomb.state = 'defused';
         c4Group.visible = false;
@@ -3922,6 +4242,7 @@ function updatePlayer(dt) {
   const distToBomb = bomb.state === 'planted' ? Math.hypot(player.pos.x - bomb.pos.x, player.pos.z - bomb.pos.z) : 999;
   const canDefuse = player.team === 'CT' && bomb.state === 'planted' && distToBomb < 2.8 && roundPhase === 'planted';
   const holdingE = isBindDown('interact') && !browserOpen && !chatOpen && !trialActive && !scoreboardOpen && !settingsOpen;
+  isBombInteractAvailable = !!(canPlant || canDefuse);
 
   const interactKey = formatKeyCode(userPrefs.binds.interact);
   if (canPlant) {
@@ -3943,9 +4264,9 @@ function updatePlayer(dt) {
       $('bomb-action-bar').classList.add('hidden');
     }
   } else if (canDefuse) {
-    const reqDefuse = player.hasDefuseKit ? 2.5 : DEFUSE_DURATION;
+    const reqDefuse = player.hasDefuseKit ? DEFUSE_KIT_DURATION : DEFUSE_DURATION;
     $('bomb-action-wrap').classList.remove('hidden');
-    $('bomb-action-label').textContent = player.hasDefuseKit ? `HOLD [${interactKey}] TO DEFUSE C4 (KIT 2.5s)` : `HOLD [${interactKey}] TO DEFUSE C4`;
+    $('bomb-action-label').textContent = player.hasDefuseKit ? `HOLD [${interactKey}] TO DEFUSE C4 (KIT ${DEFUSE_KIT_DURATION}s)` : `HOLD [${interactKey}] TO DEFUSE C4`;
     if (holdingE) {
       defuseProgress += dt;
       plantSoundTimer -= dt;
@@ -3967,7 +4288,22 @@ function updatePlayer(dt) {
   } else {
     plantProgress = 0;
     defuseProgress = 0;
-    $('bomb-action-wrap').classList.add('hidden');
+    const nearbyDrop = getNearbyDroppedWeapon();
+    if (nearbyDrop && !browserOpen && !cheatMenuOpen && !chatOpen && !trialActive && !scoreboardOpen && !settingsOpen) {
+      const dw = WEAPONS[nearbyDrop.item.weaponId];
+      const isNade = GRENADE_IDS.includes(nearbyDrop.item.weaponId);
+      $('bomb-action-wrap').classList.remove('hidden');
+      $('bomb-action-bar').classList.add('hidden');
+      $('bomb-action-label').textContent = nearbyDrop.ammoOnly
+        ? `PRESS [${interactKey}] TO TAKE ${dw.name} AMMO`
+        : isNade
+          ? `PRESS [${interactKey}] TO PICK UP ${dw.name}`
+          : nearbyDrop.swapWeaponId
+            ? `PRESS [${interactKey}] TO SWAP ${WEAPONS[nearbyDrop.swapWeaponId].name} → ${dw.name} (${nearbyDrop.item.ammo}/${nearbyDrop.item.reserve})`
+            : `PRESS [${interactKey}] TO PICK UP ${dw.name} (${nearbyDrop.item.ammo}/${nearbyDrop.item.reserve})`;
+    } else {
+      $('bomb-action-wrap').classList.add('hidden');
+    }
   }
 
   const busyBomb = (canPlant || canDefuse) && holdingE;
@@ -4687,9 +5023,9 @@ function updateHUD() {
       el.textContent = ownedPrimary ? `[1] ${WEAPONS[ownedPrimary].name}` : '[1] PRIMARY';
       el.classList.toggle('active', PRIMARY_WEAPONS.includes(player.weapon));
     } else if (slotKey === 'secondary') {
-      const sec = player.ownedWeapons.has('deagle') ? 'deagle' : 'v9s';
-      el.style.opacity = '1';
-      el.textContent = `[2] ${WEAPONS[sec].name}`;
+      const sec = player.ownedWeapons.has('deagle') ? 'deagle' : (player.ownedWeapons.has('v9s') ? 'v9s' : null);
+      el.style.opacity = sec ? '1' : '0.38';
+      el.textContent = sec ? `[2] ${WEAPONS[sec].name}` : '[2] SECONDARY';
       el.classList.toggle('active', SECONDARY_WEAPONS.includes(player.weapon));
     } else if (slotKey === 'grenade') {
       const ownedNades = GRENADE_IDS.filter(id => player.ownedWeapons.has(id) && (player.ammo[id] || 0) > 0);
@@ -4751,6 +5087,7 @@ function loop(now) {
   updateGrenades(dt);
   updateSmokes(dt);
   updateFires(dt);
+  updateDroppedWeapons(dt);
   if (flashBlindTimer > 0) {
     flashBlindTimer = Math.max(0, flashBlindTimer - dt);
     const ratio = flashBlindTimer / Math.max(0.5, flashMaxDur);
