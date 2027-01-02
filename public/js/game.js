@@ -176,6 +176,23 @@ function spawnTracer(from, to, color = 0xffdd66) {
   vfx.spawnTracer(from, to, color);
 }
 
+// Spatialized gunshot audio (distance falloff, air-absorption muffle, stereo pan from listener camera!)
+function playSpatialShot(weapon, sourcePos, baseVolume = 0.40) {
+  if (!sourcePos) {
+    sound.playShot(weapon, baseVolume * 0.45);
+    return;
+  }
+  const dx = sourcePos.x - camera.position.x;
+  const dy = (sourcePos.y ?? 1.2) - camera.position.y;
+  const dz = sourcePos.z - camera.position.z;
+  const dist = Math.hypot(dx, dy, dz);
+  const rightX = Math.cos(camera.rotation.y);
+  const rightZ = -Math.sin(camera.rotation.y);
+  const horiz = Math.hypot(dx, dz);
+  const pan = horiz > 0.25 ? ((dx * rightX + dz * rightZ) / horiz) * 0.85 : 0;
+  sound.playShot(weapon, baseVolume, { dist, pan });
+}
+
 // ================== GAME STATE ==================
 const net = new NetClient();
 let inGame = false;
@@ -3553,14 +3570,15 @@ net.on('peer_state', (msg) => {
 });
 net.on('peer_shoot', (msg) => {
   const ent = entities.get(msg.id);
-  if (msg.origin && msg.hitPos) {
+  const shotOrigin = msg.origin ? new THREE.Vector3(msg.origin.x, msg.origin.y, msg.origin.z) : (ent ? ent.pos : null);
+  if (shotOrigin && msg.hitPos) {
     spawnTracer(
-      new THREE.Vector3(msg.origin.x, msg.origin.y, msg.origin.z),
+      shotOrigin,
       new THREE.Vector3(msg.hitPos.x, msg.hitPos.y, msg.hitPos.z),
       0xffdd66
     );
   }
-  sound.playShot(msg.weapon, 0.25);
+  playSpatialShot(msg.weapon, shotOrigin, 0.40);
   if (ent && ent.team !== player.team && msg.weapon !== 'knife') {
     ent.radarRevealUntil = performance.now() + 2200;
     ent.radarShotX = msg.origin ? msg.origin.x : ent.pos.x;
@@ -4101,7 +4119,7 @@ function updateBots(dt) {
         const endPos = new THREE.Vector3(target.pos.x, target.pos.y + 1.3, target.pos.z);
 
         spawnTracer(eye, endPos, hasAimbot ? 0xff5555 : 0xffdf66);
-        if (targetDist < 42) sound.playShot(bot.weapon, 0.18 * (1 - targetDist / 50));
+        playSpatialShot(bot.weapon, eye, 0.36);
         if (bot.team !== player.team && bot.weapon !== 'knife') {
           bot.radarRevealUntil = performance.now() + 2200;
           bot.radarShotX = bot.pos.x;
@@ -4454,8 +4472,16 @@ function updatePlayer(dt) {
     if (player.grounded) {
       player.stepTimer -= dt;
       if (player.stepTimer <= 0) {
-        sound.playStep();
-        player.stepTimer = hasSpeed ? 0.2 : 0.34;
+        if (player.crouch) {
+          sound.playStep(0.38, 'stone', 'crouch');
+          player.stepTimer = hasSpeed ? 0.36 : 0.56;
+        } else if (walking) {
+          sound.playStep(0.55, 'stone', 'walk');
+          player.stepTimer = hasSpeed ? 0.30 : 0.46;
+        } else {
+          sound.playStep(1.0, 'stone', 'run');
+          player.stepTimer = hasSpeed ? 0.20 : 0.34;
+        }
       }
     }
   } else {

@@ -172,10 +172,10 @@ class SoundEngine {
     g.gain.linearRampToValueAtTime(gainVal, start + attack);
     g.gain.exponentialRampToValueAtTime(0.0008, start + dur);
     src.connect(f).connect(g);
-    g.connect(this.bus(bus));
+    g.connect(this._activeDest || this.bus(bus));
     if (rev > 0 && this.reverbSend) {
       const rg = ctx.createGain();
-      rg.gain.value = rev;
+      rg.gain.value = rev * (this._activeRevScale ?? 1.0);
       g.connect(rg).connect(this.reverbSend);
     }
     src.start(start);
@@ -197,18 +197,67 @@ class SoundEngine {
     g.gain.setValueAtTime(0.0001, start);
     g.gain.linearRampToValueAtTime(gainVal, start + attack);
     g.gain.exponentialRampToValueAtTime(0.0008, start + dur);
-    osc.connect(g).connect(this.bus(bus));
+    osc.connect(g).connect(this._activeDest || this.bus(bus));
     osc.start(start);
     osc.stop(start + dur + 0.02);
   }
 
-  playShot(weapon, volume = 0.35) {
+  playShot(weapon, volume = 0.35, opts = null) {
     if (this.muted) return;
     const ctx = this.ensure();
     if (!ctx) return;
+
+    // Spatial distance attenuation, air-absorption low-pass & stereo panning for remote/bot shots!
+    const dist = opts && typeof opts.dist === 'number' ? Math.max(0, opts.dist) : 0;
+    const pan = opts && typeof opts.pan === 'number' ? Math.max(-0.9, Math.min(0.9, opts.pan)) : 0;
+    const maxDist = weapon === 'knife' ? 14
+      : (weapon === 'v9s' || weapon === 'm11') ? 36
+      : weapon === 'awp' ? 95
+      : weapon === 'p90' ? 64
+      : 82;
+    if (dist >= maxDist) return;
+
+    let v = volume;
+    let revScale = 1.0;
+    let dest = null;
+    if (dist > 0.5) {
+      const t = dist / maxDist;
+      const atten = Math.pow(Math.max(0, 1 - t), 2.15) * (1 / (1 + dist * 0.055));
+      v *= Math.max(0, atten);
+      if (v < 0.008) return;
+
+      // Distant shots lose sharp high-end crack (air absorption) and keep a softer distant echo tail
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = Math.max(950, 16000 * Math.pow(1 - t, 2.2) + 950);
+      lp.Q.value = 0.55;
+
+      if (ctx.createStereoPanner) {
+        const panner = ctx.createStereoPanner();
+        panner.pan.value = pan;
+        lp.connect(panner).connect(this.bus('sfx'));
+      } else {
+        lp.connect(this.bus('sfx'));
+      }
+      dest = lp;
+      revScale = 0.45 + t * 0.85;
+    }
+
+    const prevDest = this._activeDest;
+    const prevRev = this._activeRevScale;
+    this._activeDest = dest;
+    this._activeRevScale = revScale;
+    try {
+      this._playShotLayers(ctx, weapon, v, dist < 6);
+    } finally {
+      this._activeDest = prevDest;
+      this._activeRevScale = prevRev;
+    }
+  }
+
+  _playShotLayers(ctx, weapon, v, isClose = true) {
     const now = ctx.currentTime;
     const jitter = 0.94 + Math.random() * 0.12; // subtle organic pitch variation every shot
-    const v = volume;
 
     if (weapon === 'knife') {
       // Crisp steel whoosh + subtle shimmer ring
@@ -225,7 +274,7 @@ class SoundEngine {
       this.tone(ctx, { start: now, dur: 0.36, type: 'sawtooth', fStart: 142 * jitter, fEnd: 26, gainVal: 0.58 * v });
       this.tone(ctx, { start: now, dur: 0.46, type: 'sine', fStart: 78, fEnd: 24, gainVal: 0.5 * v });
       // Subtle mechanical bolt pull-snap right after echo if close (loud shot)
-      if (v > 0.25) {
+      if (isClose && v > 0.22) {
         this.noiseBurst(ctx, { start: now + 0.38, dur: 0.05, type: 'bandpass', freqStart: 2800, freqEnd: 1900, q: 2.8, gainVal: 0.14 * v });
         this.noiseBurst(ctx, { start: now + 0.52, dur: 0.045, type: 'bandpass', freqStart: 3400, freqEnd: 2400, q: 3.2, gainVal: 0.18 * v });
       }
@@ -339,7 +388,7 @@ class SoundEngine {
     }
   }
 
-  playStep(volume = 1.0, surface = 'stone') {
+  playStep(volume = 1.0, surface = 'stone', style = 'run') {
     if (this.muted) return;
     const ctx = this.ensure();
     if (!ctx) return;
@@ -348,6 +397,20 @@ class SoundEngine {
     const altPitch = this.stepAlt === 0 ? 1.0 : 0.91;
     const rnd = 0.93 + Math.random() * 0.14;
     const v = 0.72 * volume;
+
+    if (style === 'crouch') {
+      // Quiet muffled crouch shift (soft low cloth/sole brush, no loud heel slap!)
+      this.noiseBurst(ctx, { buffer: this.pinkBuffer, start: now, dur: 0.065, type: 'lowpass', freqStart: 460 * altPitch * rnd, freqEnd: 190, gainVal: 0.07 * v, attack: 0.016, bus: 'env' });
+      this.tone(ctx, { start: now, dur: 0.045, type: 'sine', fStart: 88 * altPitch * rnd, fEnd: 48, gainVal: 0.022 * v, attack: 0.012, bus: 'env' });
+      return;
+    }
+
+    if (style === 'walk') {
+      // Soft careful walking footstep (dampened heel, minimal grit)
+      this.tone(ctx, { start: now, dur: 0.052, type: 'sine', fStart: 112 * altPitch * rnd, fEnd: 46, gainVal: 0.052 * v, attack: 0.008, bus: 'env' });
+      this.noiseBurst(ctx, { buffer: this.pinkBuffer, start: now, dur: 0.058, type: 'lowpass', freqStart: 760 * rnd, freqEnd: 240, gainVal: 0.065 * v, attack: 0.01, bus: 'env' });
+      return;
+    }
 
     if (surface === 'sand') {
       // Soft grainy desert sand crunch
