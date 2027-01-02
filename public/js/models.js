@@ -111,6 +111,12 @@ function buildAutoRiggedTemplate(THREE, gltf, team) {
   const elRPos = armBand(1, 1.18, 1.32, 0.25) || new THREE.Vector3(0.37, 1.25, 0.03);
   const wrLPos = armBand(-1, 0.94, 1.08, 0.44) || new THREE.Vector3(-0.56, 1.02, -0.02);
   const wrRPos = armBand(1, 0.94, 1.08, 0.44) || new THREE.Vector3(0.56, 1.02, -0.02);
+  const armRest = {
+    u0L: elLPos.clone().sub(shLPos),
+    f0L: wrLPos.clone().sub(elLPos),
+    u0R: elRPos.clone().sub(shRPos),
+    f0R: wrRPos.clone().sub(elRPos)
+  };
 
   // 12-bone humanoid layout (split waist + chest for natural torso twist & lean!):
   // 0:hips, 1:spine(waist), 2:chest, 3:head, 4:thighL, 5:shinL, 6:thighR, 7:shinR, 8:upperArmL, 9:forearmL, 10:upperArmR, 11:forearmR
@@ -214,7 +220,106 @@ function buildAutoRiggedTemplate(THREE, gltf, team) {
   if (mat.envMapIntensity !== undefined) mat.envMapIntensity = 0.85;
   if (mat.map) mat.map.anisotropy = 4;
 
-  return { geo, mat, boneSpecs, hipY, team };
+  return { geo, mat, boneSpecs, hipY, armRest, team };
+}
+
+// Per-weapon 3rd-person grip poses (gun-local rHand/lHand targets solved via exact 2-bone IK!)
+const GLB_WEAPON_POSES = {
+  ak47:    { scale: 0.86, gunPos: [0.12, 0.14, -0.24], gunRot: [0, 0, 0],     rHand: [0.00, -0.08, 0.12],  lHand: [-0.01, -0.01, -0.21], rPole: [0.38, -0.18, 0.12], lPole: [-0.30, -0.16, -0.06] },
+  fcar:    { scale: 0.86, gunPos: [0.12, 0.14, -0.24], gunRot: [0, 0, 0],     rHand: [0.00, -0.085, 0.12], lHand: [-0.01, -0.015, -0.20],rPole: [0.38, -0.18, 0.12], lPole: [-0.30, -0.16, -0.06] },
+  lewis:   { scale: 0.84, gunPos: [0.13, 0.12, -0.25], gunRot: [0, 0, 0],     rHand: [0.00, -0.08, 0.085], lHand: [-0.01, -0.02, -0.22], rPole: [0.40, -0.18, 0.12], lPole: [-0.30, -0.18, -0.06] },
+  lh1:     { scale: 0.86, gunPos: [0.11, 0.14, -0.23], gunRot: [0, 0, 0],     rHand: [0.00, -0.07, 0.11],  lHand: [-0.01, -0.015, -0.20],rPole: [0.38, -0.18, 0.12], lPole: [-0.30, -0.16, -0.06] },
+  awp:     { scale: 0.84, gunPos: [0.11, 0.14, -0.22], gunRot: [0, 0, 0],     rHand: [0.00, -0.065, 0.12], lHand: [-0.01, -0.02, -0.20], rPole: [0.38, -0.18, 0.12], lPole: [-0.30, -0.16, -0.06] },
+  p90:     { scale: 0.90, gunPos: [0.11, 0.14, -0.26], gunRot: [0, 0, 0],     rHand: [0.00, -0.06, 0.08],  lHand: [-0.01, -0.045, -0.14],rPole: [0.36, -0.18, 0.10], lPole: [-0.28, -0.18, -0.06] },
+  m11:     { scale: 0.92, gunPos: [0.09, 0.15, -0.34], gunRot: [0, 0, 0],     rHand: [0.00, -0.09, 0.03],  lHand: [-0.01, -0.02, -0.12], rPole: [0.35, -0.16, 0.08], lPole: [-0.28, -0.18, -0.08] },
+  shotgun: { scale: 0.88, gunPos: [0.12, 0.13, -0.26], gunRot: [0, 0, 0],     rHand: [0.00, -0.06, 0.11],  lHand: [-0.01, -0.02, -0.18], rPole: [0.38, -0.18, 0.12], lPole: [-0.30, -0.18, -0.06] },
+  sa1216:  { scale: 0.86, gunPos: [0.12, 0.13, -0.26], gunRot: [0, 0, 0],     rHand: [0.00, -0.09, 0.035], lHand: [-0.01, -0.015, -0.19],rPole: [0.38, -0.18, 0.12], lPole: [-0.30, -0.18, -0.06] },
+  deagle:  { scale: 0.88, gunPos: [0.04, 0.18, -0.44], gunRot: [0, 0, 0],     rHand: [0.01, -0.075, 0.065],lHand: [-0.02, -0.085, 0.055],rPole: [0.34, -0.10, -0.04],lPole: [-0.34, -0.10, -0.04] },
+  v9s:     { scale: 0.88, gunPos: [0.04, 0.18, -0.44], gunRot: [0, 0, 0],     rHand: [0.01, -0.08, 0.075], lHand: [-0.02, -0.09, 0.065], rPole: [0.34, -0.10, -0.04],lPole: [-0.34, -0.10, -0.04] },
+  knife:   { scale: 0.92, gunPos: [0.28, 0.05, -0.34], gunRot: [0.4, 0, -0.2],rHand: [0.00, -0.04, 0.02],  lHandWorld: [-0.26, -0.08, -0.22], rPole: [0.40, -0.14, 0.05], lPole: [-0.38, -0.12, 0.10] },
+  he:      { scale: 1.05, gunPos: [0.26, 0.08, -0.36], gunRot: [0, 0, 0],     rHand: [0.00, -0.02, 0.00],  lHandWorld: [-0.26, -0.08, -0.22], rPole: [0.40, -0.14, 0.05], lPole: [-0.38, -0.12, 0.10] },
+  flash:   { scale: 1.05, gunPos: [0.26, 0.08, -0.36], gunRot: [0, 0, 0],     rHand: [0.00, -0.02, 0.00],  lHandWorld: [-0.26, -0.08, -0.22], rPole: [0.40, -0.14, 0.05], lPole: [-0.38, -0.12, 0.10] },
+  smoke:   { scale: 1.00, gunPos: [0.26, 0.08, -0.36], gunRot: [0, 0, 0],     rHand: [0.00, -0.02, 0.00],  lHandWorld: [-0.26, -0.08, -0.22], rPole: [0.40, -0.14, 0.05], lPole: [-0.38, -0.12, 0.10] },
+  pyro:    { scale: 1.05, gunPos: [0.26, 0.08, -0.36], gunRot: [0, 0, 0],     rHand: [0.00, -0.02, 0.00],  lHandWorld: [-0.26, -0.08, -0.22], rPole: [0.40, -0.14, 0.05], lPole: [-0.38, -0.12, 0.10] }
+};
+
+function solveTwoBoneIK(upperBone, foreBone, u0, f0, targetLocal, poleLocal, _v) {
+  const S = upperBone.position;
+  const L1 = u0.length();
+  const L2 = f0.length();
+  const toT = _v.toT.copy(targetLocal).sub(S);
+  const rawDist = toT.length();
+  if (rawDist < 1e-4) return;
+
+  const minD = Math.abs(L1 - L2) + 0.025;
+  const maxD = L1 + L2 - 0.015;
+  const d = Math.max(minD, Math.min(maxD, rawDist));
+  const dir = _v.dir.copy(toT).multiplyScalar(1 / rawDist);
+  const clampedT = _v.t.copy(S).addScaledVector(dir, d);
+
+  const cosA = Math.max(-1, Math.min(1, (L1 * L1 + d * d - L2 * L2) / (2 * L1 * d)));
+  const sinA = Math.sqrt(Math.max(0, 1 - cosA * cosA));
+
+  // Project pole vector perpendicular to shoulder->target direction
+  const pVec = _v.p.copy(poleLocal).sub(S);
+  const bend = _v.bend.copy(pVec).addScaledVector(dir, -pVec.dot(dir));
+  if (bend.lengthSq() < 1e-5) {
+    bend.set(0, -1, 0).addScaledVector(dir, dir.y);
+  }
+  bend.normalize();
+
+  const elbow = _v.elbow.copy(S).addScaledVector(dir, L1 * cosA).addScaledVector(bend, L1 * sinA);
+  const uDir = _v.uDir.copy(elbow).sub(S).normalize();
+  const fDir = _v.fDir.copy(clampedT).sub(elbow).normalize();
+
+  const u0Norm = _v.u0n.copy(u0).normalize();
+  const f0Norm = _v.f0n.copy(f0).normalize();
+
+  upperBone.quaternion.setFromUnitVectors(u0Norm, uDir);
+  _v.invQ.copy(upperBone.quaternion).invert();
+  fDir.applyQuaternion(_v.invQ).normalize();
+  foreBone.quaternion.setFromUnitVectors(f0Norm, fDir);
+}
+
+function createIkScratch(THREE) {
+  return {
+    toT: new THREE.Vector3(),
+    dir: new THREE.Vector3(),
+    t: new THREE.Vector3(),
+    p: new THREE.Vector3(),
+    bend: new THREE.Vector3(),
+    elbow: new THREE.Vector3(),
+    uDir: new THREE.Vector3(),
+    fDir: new THREE.Vector3(),
+    u0n: new THREE.Vector3(),
+    f0n: new THREE.Vector3(),
+    rTarget: new THREE.Vector3(),
+    lTarget: new THREE.Vector3(),
+    rPole: new THREE.Vector3(),
+    lPole: new THREE.Vector3(),
+    gunPos: new THREE.Vector3(),
+    gunQuat: new THREE.Quaternion(),
+    gunEuler: new THREE.Euler(0, 0, 0, 'YXZ'),
+    invQ: new THREE.Quaternion()
+  };
+}
+
+let _ikScratch = null;
+
+function ensureGlbWeapon(THREE, model, weaponId) {
+  if (!model || !model.isGLB || !model.glbGunPivot) return;
+  const want = GLB_WEAPON_POSES[weaponId] ? weaponId : (model.team === 'CT' ? 'fcar' : 'ak47');
+  if (model.glbWeaponId === want && model.glbGun) return;
+  if (!model.glbWeaponCache) model.glbWeaponCache = {};
+  if (model.glbGun) model.glbGun.visible = false;
+  if (!model.glbWeaponCache[want]) {
+    const mesh = buildWeaponProp(THREE, want);
+    model.glbGunPivot.add(mesh);
+    model.glbWeaponCache[want] = mesh;
+  }
+  model.glbGun = model.glbWeaponCache[want];
+  model.glbGun.visible = true;
+  model.glbWeaponId = want;
 }
 
 function attachGlbRigToModel(THREE, model, team) {
@@ -268,11 +373,12 @@ function attachGlbRigToModel(THREE, model, team) {
     forearmR: boneArr[11]
   };
 
-  // Real tactical weapon mounted on chest at shoulder height pointing downrange (-Z)
-  const glbGun = buildWeaponProp(THREE, team === 'CT' ? 'fcar' : 'ak47');
-  glbGun.scale.setScalar(0.95);
-  glbGun.position.set(0.14, 0.12, -0.34);
-  bones.chest.add(glbGun);
+  // Pivot for real 3rd-person equipped weapon mounted on chest (swapped dynamically + IK hands!)
+  const glbGunPivot = new THREE.Group();
+  bones.chest.add(glbGunPivot);
+  const initWpn = team === 'CT' ? 'fcar' : 'ak47';
+  const glbGun = buildWeaponProp(THREE, initWpn);
+  glbGunPivot.add(glbGun);
 
   // Move C4 bomb pack onto GLB back if present
   if (model.bombPack) {
@@ -283,11 +389,17 @@ function attachGlbRigToModel(THREE, model, team) {
   model.group.add(glbRoot);
   model.glbRoot = glbRoot;
   model.glbBones = bones;
+  model.glbGunPivot = glbGunPivot;
   model.glbGun = glbGun;
+  model.glbWeaponId = initWpn;
+  model.glbWeaponCache = { [initWpn]: glbGun };
+  model.glbArmRest = tpl.armRest;
   model.glbBaseHipY = tpl.hipY;
+  model.glbTHREE = THREE;
   model.head = bones.head; // BigHead cheat scales the real GLB head/helmet automatically!
   model.isGLB = true;
   model.team = team;
+  if (!_ikScratch) _ikScratch = createIkScratch(THREE);
   return true;
 }
 
@@ -3795,6 +3907,7 @@ export function animateCharacter(model, {
   speed = 0,
   moveVx = 0,
   moveVz = 0,
+  weaponId = null,
   dt = 0.016,
   time = 0,
   crouch = false,
@@ -3922,21 +4035,57 @@ export function animateCharacter(model, {
       torsoRoll * 0.60
     );
 
-    const armBob = Math.sin(st.phase * 2) * 0.032 * st.blend + breath * 1.25;
-    const armCounterYaw = -s * 0.065 * st.blend;
-    const elbowFlex = Math.sin(st.phase * 2 - 0.6) * 0.045 * st.blend + breath * 0.6;
-    const turnArmLag = Math.max(-0.18, Math.min(0.18, -hipDelta * 0.12));
+    const armBob = Math.sin(st.phase * 2) * 0.026 * st.blend + breath * 0.9;
+    const armCounterYaw = -s * 0.045 * st.blend;
+    const turnArmLag = Math.max(-0.14, Math.min(0.14, -hipDelta * 0.09));
 
-    // Pull A-pose arms forward (-Z) and inward with subtle stride swing, elbow flex & turn lag!
-    b.upperArmR.rotation.set(1.06 + aimPitch * 0.62 + armBob, 0.10 + armCounterYaw + turnArmLag, -0.36 - s * 0.025 * st.blend);
-    b.forearmR.rotation.set(0.42 + elbowFlex, 0.18, -0.22);
-    b.upperArmL.rotation.set(1.02 + aimPitch * 0.62 + armBob * 1.1, -0.28 + armCounterYaw * 0.8 + turnArmLag, 0.54 + s * 0.025 * st.blend);
-    b.forearmL.rotation.set(0.48 + elbowFlex * 0.9, -0.58, 0.20);
+    // Swap real 3rd-person weapon mesh & lock BOTH hands to exact grip/foregrip via 2-bone IK!
+    if (weaponId && model.glbTHREE) {
+      ensureGlbWeapon(model.glbTHREE, model, weaponId);
+    }
+    const pose = GLB_WEAPON_POSES[model.glbWeaponId] || GLB_WEAPON_POSES.ak47;
+    if (model.glbGunPivot && model.glbArmRest && _ikScratch) {
+      const iv = _ikScratch;
+      iv.gunPos.set(
+        pose.gunPos[0] + s * 0.014 * st.blend,
+        pose.gunPos[1] + armBob * 0.65,
+        pose.gunPos[2]
+      );
+      iv.gunEuler.set(
+        pose.gunRot[0] + aimPitch * 0.68 + forwardLean * 0.48,
+        pose.gunRot[1] + turnArmLag * 0.6 + armCounterYaw * 0.5,
+        pose.gunRot[2] - torsoRoll * 0.25
+      );
+      iv.gunQuat.setFromEuler(iv.gunEuler);
 
-    if (model.glbGun) {
-      model.glbGun.position.y = 0.12 + armBob * 0.7;
-      model.glbGun.position.x = 0.14 + s * 0.012 * st.blend;
-      model.glbGun.rotation.set(aimPitch * 0.66 + forwardLean * 0.52, turnArmLag * 0.7 + armCounterYaw * 0.5, -torsoRoll * 0.25);
+      model.glbGunPivot.position.copy(iv.gunPos);
+      model.glbGunPivot.quaternion.copy(iv.gunQuat);
+      model.glbGunPivot.scale.setScalar(pose.scale);
+
+      // Compute exact right & left hand targets in chest-local space from gun-local grip points!
+      iv.rTarget.set(pose.rHand[0], pose.rHand[1], pose.rHand[2])
+        .multiplyScalar(pose.scale)
+        .applyQuaternion(iv.gunQuat)
+        .add(iv.gunPos);
+
+      if (pose.lHandWorld) {
+        iv.lTarget.set(
+          pose.lHandWorld[0] - s * 0.018 * st.blend,
+          pose.lHandWorld[1] + armBob * 0.7 + s * 0.02 * st.blend,
+          pose.lHandWorld[2] + s * 0.04 * st.blend
+        );
+      } else {
+        iv.lTarget.set(pose.lHand[0], pose.lHand[1], pose.lHand[2])
+          .multiplyScalar(pose.scale)
+          .applyQuaternion(iv.gunQuat)
+          .add(iv.gunPos);
+      }
+
+      iv.rPole.set(pose.rPole[0], pose.rPole[1], pose.rPole[2]);
+      iv.lPole.set(pose.lPole[0], pose.lPole[1], pose.lPole[2]);
+
+      solveTwoBoneIK(b.upperArmR, b.forearmR, model.glbArmRest.u0R, model.glbArmRest.f0R, iv.rTarget, iv.rPole, iv);
+      solveTwoBoneIK(b.upperArmL, b.forearmL, model.glbArmRest.u0L, model.glbArmRest.f0L, iv.lTarget, iv.lPole, iv);
     }
 
     const idleHeadYaw = Math.sin(time * 0.7) * 0.09 * idleFactor * (absYaw < 0.12 ? 1 : 0);
