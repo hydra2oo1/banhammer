@@ -2603,7 +2603,57 @@ function requestLock() {
   } catch (_) {
     // Pointer lock unsupported in this surface
   }
+  if (document.fullscreenElement) lockBrowserHotkeys();
 }
+
+// ================== BROWSER HOTKEY PROTECTION & FULLSCREEN KEY LOCK ==================
+const LOCKABLE_KEYS = [
+  'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyR', 'KeyE', 'KeyQ', 'KeyB',
+  'KeyG', 'KeyC', 'KeyV', 'KeyT', 'KeyO', 'KeyF', 'Space', 'Tab',
+  'ControlLeft', 'ControlRight', 'ShiftLeft', 'ShiftRight',
+  'Digit1', 'Digit2', 'Digit3', 'Digit4'
+];
+
+function lockBrowserHotkeys() {
+  try {
+    const p = navigator.keyboard?.lock?.(LOCKABLE_KEYS);
+    if (p && typeof p.catch === 'function') p.catch(() => {});
+  } catch (_) {}
+}
+
+function unlockBrowserHotkeys() {
+  try {
+    navigator.keyboard?.unlock?.();
+  } catch (_) {}
+}
+
+function toggleFullscreen() {
+  if (document.fullscreenElement) {
+    document.exitFullscreen?.().catch(() => {});
+  } else {
+    document.documentElement.requestFullscreen?.()
+      .then(() => lockBrowserHotkeys())
+      .catch(() => {});
+  }
+}
+
+document.addEventListener('fullscreenchange', () => {
+  const isFs = !!document.fullscreenElement;
+  if (isFs) lockBrowserHotkeys();
+  else unlockBrowserHotkeys();
+  if ($('btn-fullscreen')) $('btn-fullscreen').textContent = isFs ? 'EXIT FULLSCREEN' : 'FULLSCREEN';
+});
+
+if ($('btn-fullscreen')) {
+  $('btn-fullscreen').onclick = () => toggleFullscreen();
+}
+
+window.addEventListener('beforeunload', (e) => {
+  if (inGame && !matchOver) {
+    e.preventDefault();
+    e.returnValue = '';
+  }
+});
 
 document.addEventListener('pointerlockchange', () => {
   pointerLocked = document.pointerLockElement === gameCanvas;
@@ -2685,6 +2735,13 @@ window.addEventListener('keydown', (e) => {
 
   if (!inGame) return;
 
+  // Toggle Fullscreen + Keyboard Lock with F10 anytime in-game
+  if (e.code === 'F10' && !e.repeat) {
+    e.preventDefault();
+    toggleFullscreen();
+    return;
+  }
+
   if (chatOpen) {
     if (e.key === 'Escape') {
       chatOpen = false;
@@ -2704,6 +2761,22 @@ window.addEventListener('keydown', (e) => {
       requestLock();
     }
     return;
+  }
+
+  // Block interceptable browser hotkeys while playing (Ctrl+D/S/F/G/O/P/A/etc., F1/F3/F5/F6/F7, Alt, Space, Tab)
+  if ((e.ctrlKey || e.metaKey) && (
+    e.code === 'KeyW' || e.code === 'KeyR' || e.code === 'KeyT' || e.code === 'KeyQ' ||
+    e.code === 'KeyD' || e.code === 'KeyS' || e.code === 'KeyF' || e.code === 'KeyG' ||
+    e.code === 'KeyO' || e.code === 'KeyP' || e.code === 'KeyA' || e.code === 'KeyE' ||
+    e.code === 'KeyB' || e.code === 'KeyC' || e.code === 'KeyV' || e.code === 'Tab' ||
+    e.code === 'Space'
+  )) {
+    e.preventDefault();
+  } else if (
+    e.code === 'Tab' || e.code === 'Space' || e.code === 'AltLeft' || e.code === 'AltRight' ||
+    e.code === 'F1' || e.code === 'F3' || e.code === 'F5' || e.code === 'F6' || e.code === 'F7'
+  ) {
+    e.preventDefault();
   }
 
   keys[e.code] = true;
