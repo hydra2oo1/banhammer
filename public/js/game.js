@@ -319,21 +319,21 @@ let mouseDown = false;
 let menuAngle = 0;
 
 // ================== USER PREFERENCES (SAVED IN LOCALSTORAGE) ==================
-const PREFS_KEY = 'banhammer04_prefs_v1';
+const PREFS_KEY = 'banhammer04_prefs_v2';
 const DEFAULT_BINDS = {
   forward: 'KeyW',
   back: 'KeyS',
   left: 'KeyA',
   right: 'KeyD',
   jump: 'Space',
-  walk: 'ShiftLeft',
-  crouch: 'ControlLeft',
+  walk: 'KeyC',
+  crouch: 'ShiftLeft',
   reload: 'KeyR',
   interact: 'KeyE',
   drop: 'KeyQ',
   browser: 'KeyB',
   buy: 'KeyG',
-  cheatMenu: 'KeyC',
+  cheatMenu: 'KeyX',
   hackusate: 'KeyV',
   scoreboard: 'Tab',
   chat: 'KeyT',
@@ -377,11 +377,25 @@ const DEFAULT_PREFS = {
 
 function loadPrefs() {
   try {
-    const raw = JSON.parse(localStorage.getItem(PREFS_KEY) || '{}');
+    const rawV2 = localStorage.getItem(PREFS_KEY);
+    if (rawV2) {
+      const raw = JSON.parse(rawV2);
+      return {
+        ...DEFAULT_PREFS,
+        ...raw,
+        binds: { ...DEFAULT_BINDS, ...(raw.binds || {}) }
+      };
+    }
+    // Migrate v1 prefs (keeping sens, crosshair, audio) while moving Crouch off Ctrl -> Shift, Walk -> C, Cheat Menu -> X
+    const rawV1 = JSON.parse(localStorage.getItem('banhammer04_prefs_v1') || '{}');
+    const oldBinds = { ...(rawV1.binds || {}) };
+    if (!oldBinds.crouch || oldBinds.crouch === 'ControlLeft') oldBinds.crouch = 'ShiftLeft';
+    if (!oldBinds.walk || oldBinds.walk === 'ShiftLeft') oldBinds.walk = 'KeyC';
+    if (!oldBinds.cheatMenu || oldBinds.cheatMenu === 'KeyC') oldBinds.cheatMenu = 'KeyX';
     return {
       ...DEFAULT_PREFS,
-      ...raw,
-      binds: { ...DEFAULT_BINDS, ...(raw.binds || {}) }
+      ...rawV1,
+      binds: { ...DEFAULT_BINDS, ...oldBinds }
     };
   } catch {
     return { ...DEFAULT_PREFS, binds: { ...DEFAULT_BINDS } };
@@ -2609,7 +2623,7 @@ function requestLock() {
 // ================== BROWSER HOTKEY PROTECTION & FULLSCREEN KEY LOCK ==================
 const LOCKABLE_KEYS = [
   'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyR', 'KeyE', 'KeyQ', 'KeyB',
-  'KeyG', 'KeyC', 'KeyV', 'KeyT', 'KeyO', 'KeyF', 'Space', 'Tab',
+  'KeyG', 'KeyC', 'KeyX', 'KeyV', 'KeyT', 'KeyO', 'KeyF', 'Space', 'Tab',
   'ControlLeft', 'ControlRight', 'ShiftLeft', 'ShiftRight',
   'Digit1', 'Digit2', 'Digit3', 'Digit4'
 ];
@@ -2777,7 +2791,11 @@ window.addEventListener('keydown', (e) => {
   const binds = userPrefs.binds;
 
   // Toggle crouch mode handling
-  if (userPrefs.crouchMode === 'toggle' && (e.code === binds.crouch || (binds.crouch === 'ControlLeft' && e.code === 'ControlRight')) && !e.repeat) {
+  if (userPrefs.crouchMode === 'toggle' && (
+    e.code === binds.crouch ||
+    (binds.crouch === 'ControlLeft' && e.code === 'ControlRight') ||
+    (binds.crouch === 'ShiftLeft' && e.code === 'ShiftRight')
+  ) && !e.repeat) {
     crouchToggled = !crouchToggled;
   }
 
