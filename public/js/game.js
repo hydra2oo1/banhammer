@@ -3877,7 +3877,30 @@ function pickRandomReachableGoal() {
 
 // ================== AI BOT UPDATE ==================
 function updateBots(dt) {
-  if (roundPhase === 'freeze') return;
+  if (roundPhase === 'freeze') {
+    for (const bot of entities.values()) {
+      if (!bot.isBot || bot.banned || !bot.alive) continue;
+      bot.model.group.position.set(bot.pos.x, bot.visualY ?? bot.pos.y, bot.pos.z);
+      animateCharacter(bot.model, {
+        targetYaw: bot.yaw,
+        pitch: 0,
+        speed: 0,
+        moveVx: 0,
+        moveVz: 0,
+        weaponId: bot.weapon,
+        dt,
+        time: animClock,
+        crouch: false,
+        grounded: true,
+        spinAngle: null
+      });
+      bot.model.head.scale.setScalar(player.activeCheats.has('bighead') ? 2.2 : 1);
+      if (bot.model.bombPack) {
+        bot.model.bombPack.visible = bomb.state === 'carried' && bomb.carrierId === bot.id;
+      }
+    }
+    return;
+  }
   for (const bot of entities.values()) {
     if (!bot.isBot || bot.banned || !bot.alive) continue;
 

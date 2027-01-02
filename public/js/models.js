@@ -400,6 +400,16 @@ function attachGlbRigToModel(THREE, model, team) {
   model.isGLB = true;
   model.team = team;
   if (!_ikScratch) _ikScratch = createIkScratch(THREE);
+  // Apply an immediate ready-stance pose so the model never flashes in raw T/A-pose on frame 1
+  animateCharacter(model, {
+    targetYaw: model.animState?.facingYaw ?? 0,
+    pitch: 0,
+    speed: 0,
+    dt: 0.016,
+    time: 0,
+    crouch: false,
+    grounded: true
+  });
   return true;
 }
 
