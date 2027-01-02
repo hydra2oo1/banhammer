@@ -98,8 +98,59 @@ export class VfxManager {
     scene.add(this.fireball);
     this.expTime = -1;
 
-    // Tapered glowing bullet tracers
+    // Pooled razor-thin tapered traveling bullet tracers (zero per-shot geometry allocs)
     this.tracers = [];
+    this.tracerGeo = new THREE.CylinderGeometry(0.0055, 0.0015, 1, 5, 1, true);
+    this.tracerGeo.rotateX(Math.PI / 2);
+    this.tracerPoolSize = 32;
+    this.tracerCursor = 0;
+    for (let i = 0; i < this.tracerPoolSize; i++) {
+      const mat = new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        uniforms: {
+          uColor: { value: new THREE.Color(0xffe066) },
+          uOpacity: { value: 0.0 }
+        },
+        vertexShader: `
+          varying vec2 vUv;
+          void main() {
+            vUv = uv;
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }
+        `,
+        fragmentShader: `
+          uniform vec3 uColor;
+          uniform float uOpacity;
+          varying vec2 vUv;
+          void main() {
+            float t = clamp(vUv.y, 0.0, 1.0);
+            float tail = pow(max(t, 0.0001), 2.1);
+            float tipFade = smoothstep(1.0, 0.90, t);
+            float alpha = tail * tipFade * uOpacity;
+            vec3 col = mix(uColor, vec3(1.0, 0.97, 0.88), smoothstep(0.55, 0.98, t));
+            gl_FragColor = vec4(col, alpha);
+          }
+        `
+      });
+      const mesh = new THREE.Mesh(this.tracerGeo, mat);
+      mesh.visible = false;
+      mesh.frustumCulled = false;
+      scene.add(mesh);
+      this.tracers.push({
+        mesh,
+        mat,
+        from: new THREE.Vector3(),
+        to: new THREE.Vector3(),
+        dir: new THREE.Vector3(),
+        dist: 0,
+        streakLen: 0,
+        progress: 1,
+        duration: 0.05
+      });
+    }
   }
 
   addTrauma(amt) {
@@ -114,17 +165,28 @@ export class VfxManager {
   }
 
   spawnTracer(from, to, color = 0xffe066) {
-    const THREE = this.THREE;
     const dist = from.distanceTo(to);
-    if (dist < 0.2) return;
-    const geo = new THREE.CylinderGeometry(0.018, 0.008, dist, 4);
-    geo.rotateX(Math.PI / 2);
-    const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.92, depthWrite: false });
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.position.copy(from).add(to).multiplyScalar(0.5);
-    mesh.lookAt(to);
-    this.scene.add(mesh);
-    this.tracers.push({ mesh, life: 0.075, maxLife: 0.075 });
+    if (dist < 0.25) return;
+
+    const t = this.tracers[this.tracerCursor];
+    this.tracerCursor = (this.tracerCursor + 1) % this.tracerPoolSize;
+
+    t.from.copy(from);
+    t.to.copy(to);
+    t.dir.copy(to).sub(from).divideScalar(dist);
+    t.dist = dist;
+    // Fast short streak that zips to the target instead of lingering as a full-length rod
+    t.streakLen = Math.min(dist, Math.max(2.2, Math.min(7.5, dist * 0.28)));
+    // High-speed flight (clamped tight so flicking/strafing never leaves trails hanging behind)
+    t.duration = Math.max(0.032, Math.min(0.085, dist / 260));
+    t.progress = 0;
+
+    t.mat.uniforms.uColor.value.setHex(color);
+    t.mat.uniforms.uOpacity.value = 0.82;
+    t.mesh.scale.set(1, 1, t.streakLen);
+    t.mesh.position.copy(from).addScaledVector(t.dir, t.streakLen * 0.5);
+    t.mesh.lookAt(to);
+    t.mesh.visible = true;
   }
 
   spawnImpact(pos, isHit = false, count = 6) {
@@ -209,18 +271,27 @@ export class VfxManager {
       p.mesh.rotation.y += dt * 5;
     }
 
-    // Update tracers
-    for (let i = this.tracers.length - 1; i >= 0; i--) {
+    // Update pooled traveling bullet tracers
+    for (let i = 0; i < this.tracerPoolSize; i++) {
       const t = this.tracers[i];
-      t.life -= dt;
-      if (t.life <= 0) {
-        this.scene.remove(t.mesh);
-        t.mesh.geometry.dispose();
-        t.mesh.material.dispose();
-        this.tracers.splice(i, 1);
-      } else {
-        t.mesh.material.opacity = t.life / t.maxLife;
+      if (!t.mesh.visible) continue;
+      t.progress += dt / t.duration;
+      if (t.progress >= 1.0) {
+        t.mesh.visible = false;
+        continue;
       }
+      // Lead tip travels from muzzle to impact; clamp tail cleanly behind muzzle & target
+      const headDist = Math.min(t.dist, t.streakLen * 0.4 + t.progress * (t.dist + t.streakLen * 0.1));
+      const tailDist = Math.max(0, headDist - t.streakLen);
+      const len = headDist - tailDist;
+      if (len <= 0.08) {
+        t.mesh.visible = false;
+        continue;
+      }
+      t.mesh.scale.set(1, 1, len);
+      t.mesh.position.copy(t.from).addScaledVector(t.dir, tailDist + len * 0.5);
+      const fadeOut = t.progress > 0.65 ? (1.0 - t.progress) / 0.35 : 1.0;
+      t.mat.uniforms.uOpacity.value = 0.82 * fadeOut;
     }
 
     // Update 5-beat C4 explosion
