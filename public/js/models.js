@@ -4009,24 +4009,56 @@ export function animateCharacter(model, {
   // Pitch tracking shared by head, arms & weapon so whole upper body aims cohesively!
   const aimPitch = Math.max(-0.55, Math.min(0.55, pitch * 0.72));
 
+// Biomechanical running leg curve:
+// - Tuck knee smoothly on forward swing recovery
+// - Keep soft bend at foot strike & toe-off (eliminates rigid straight-leg "triangle" stride!)
+function calcRunLeg(p, amp) {
+  const sp = Math.sin(p);
+  const thigh = sp * 0.54 * amp + 0.06 * amp;
+  const swingBend = Math.pow(Math.max(0, Math.sin(p + 1.35)), 1.5) * 0.80;
+  const contactSoft = 0.16 + Math.max(0, -sp) * 0.22;
+  const knee = Math.min(1.15, (swingBend + contactSoft) * amp);
+  return { thigh, knee };
+}
+
   // Auto-rigged 12-bone GLB character skeletal animation (decoupled waist + chest + natural rifle sway!)
   if (model.isGLB && model.glbBones) {
     const b = model.glbBones;
-    const walkBounce = absS * 0.075 * st.blend;
-    const shuffleBounce = Math.abs(shS) * 0.022 * st.shuffleBlend;
+    // Hips dip slightly on wide foot strike and lift subtly as body drives over the planted leg
+    const walkBounce = Math.abs(c) * 0.055 * st.blend - (1 - Math.abs(c)) * 0.025 * st.blend;
+    const shuffleBounce = Math.abs(shS) * 0.02 * st.shuffleBlend;
     const squatDrop = st.landSquat * 0.14;
     b.hips.position.y = (model.glbBaseHipY || 0.9) - st.crouchBlend * 0.28 + walkBounce + shuffleBounce + breath * 0.75 - squatDrop;
-    b.hips.position.x = s * 0.028 * st.blend + idleSway;
-    b.hips.rotation.set(0, -s * 0.15 * st.blend + shS * 0.10 * st.shuffleBlend, -s * 0.045 * st.blend + st.turnLean * 0.28);
+    b.hips.position.x = s * 0.022 * st.blend + idleSway;
+    b.hips.rotation.set(0, -s * 0.13 * st.blend + shS * 0.10 * st.shuffleBlend, -s * 0.038 * st.blend + st.turnLean * 0.25);
 
-    const strideAmp = 0.72 * st.blend;
-    const shuffleAmp = 0.24 * st.shuffleBlend;
+    const legL = calcRunLeg(st.phase, st.blend);
+    const legR = calcRunLeg(st.phase + Math.PI, st.blend);
+    const shuffleAmp = 0.22 * st.shuffleBlend;
     const squatKnee = st.landSquat * 0.55;
-    // Right-handed X axis: +X swings leg/arm forward (-Z), -X bends knee backward (+Z)
-    b.thighL.rotation.set(s * strideAmp + shS * shuffleAmp + st.crouchBlend * 0.54 + st.airBlend * 0.36 + squatKnee * 0.45, 0, -0.02 * st.blend);
-    b.thighR.rotation.set(-s * strideAmp - shS * shuffleAmp + st.crouchBlend * 0.54 - st.airBlend * 0.18 + squatKnee * 0.45, 0, 0.02 * st.blend);
-    b.shinL.rotation.set(-Math.max(0, -c) * 0.86 * st.blend - Math.max(0, shC) * 0.38 * st.shuffleBlend - st.crouchBlend * 0.86 - st.airBlend * 0.68 - squatKnee, 0, 0);
-    b.shinR.rotation.set(-Math.max(0, c) * 0.86 * st.blend - Math.max(0, -shC) * 0.38 * st.shuffleBlend - st.crouchBlend * 0.86 - st.airBlend * 0.36 - squatKnee, 0, 0);
+    // Slight inward thigh Z tuck pulls the A-pose GLB legs under the hips (fixes splayed triangle stance!)
+    const stanceTuck = 0.095 * (1 - st.crouchBlend * 0.4);
+    // Right-handed X axis: +X swings leg forward (-Z), -X bends knee backward (+Z)
+    b.thighL.rotation.set(
+      legL.thigh + shS * shuffleAmp + st.crouchBlend * 0.54 + st.airBlend * 0.36 + squatKnee * 0.45,
+      0,
+      stanceTuck
+    );
+    b.thighR.rotation.set(
+      legR.thigh - shS * shuffleAmp + st.crouchBlend * 0.54 - st.airBlend * 0.18 + squatKnee * 0.45,
+      0,
+      -stanceTuck
+    );
+    b.shinL.rotation.set(
+      -legL.knee - Math.max(0, shC) * 0.38 * st.shuffleBlend - st.crouchBlend * 0.86 - st.airBlend * 0.68 - squatKnee,
+      0,
+      0
+    );
+    b.shinR.rotation.set(
+      -legR.knee - Math.max(0, -shC) * 0.38 * st.shuffleBlend - st.crouchBlend * 0.86 - st.airBlend * 0.36 - squatKnee,
+      0,
+      0
+    );
 
     // Split aim twist & athletic lean across lower waist (40%) + upper chest (60%)!
     const liveAimTwist = spinAngle !== null ? 0 : aimDelta;
