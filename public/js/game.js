@@ -2648,13 +2648,6 @@ if ($('btn-fullscreen')) {
   $('btn-fullscreen').onclick = () => toggleFullscreen();
 }
 
-window.addEventListener('beforeunload', (e) => {
-  if (inGame && !matchOver) {
-    e.preventDefault();
-    e.returnValue = '';
-  }
-});
-
 document.addEventListener('pointerlockchange', () => {
   pointerLocked = document.pointerLockElement === gameCanvas;
   $('lock-banner').classList.toggle('hidden', !inGame || pointerLocked || browserOpen || cheatMenuOpen || scoreboardOpen || settingsOpen || chatOpen || !!trialActive);
