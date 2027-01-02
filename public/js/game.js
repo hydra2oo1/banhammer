@@ -5,7 +5,7 @@ import { createTextures } from './textures.js';
 import { CHEATS, CHEAT_BY_ID } from './cheats.js';
 import {
   MAP_HALF, MAP_BOXES, COLLIDERS, CT_SPAWNS, T_SPAWNS, WAYPOINTS, BOMB_SITES,
-  buildMapMeshes, raycastMap, resolveCircleCollisions, getFloorHeight, getCallout, setActiveMap
+  buildMapMeshes, raycastMap, resolveCircleCollisions, getFloorHeight, getCeilingHeight, getCallout, setActiveMap
 } from './map.js';
 import { createCharacterMesh, createViewmodels, animateCharacter, buildWeaponProp, setCharacterTeam, KNIFE_SKINS } from './models.js';
 import { createSkyDome, VfxManager } from './vfx.js';
@@ -4448,6 +4448,11 @@ function updatePlayer(dt) {
   }
 
   player.crouch = canMove && (userPrefs.crouchMode === 'toggle' ? crouchToggled : isBindDown('crouch'));
+  if (!player.crouch) {
+    // Stay crouched if uncrouching mid-air under a low ceiling (e.g. overpass bridge)
+    const standCeil = getCeilingHeight(player.pos.x, player.pos.z, 0.45, player.pos.y, 1.25);
+    if (standCeil < player.pos.y + 1.85) player.crouch = true;
+  }
   crouchAmount += ((player.crouch ? 1 : 0) - crouchAmount) * Math.min(1, dt * 12);
   const walking = canMove && isBindDown('walk');
   const hasSpeed = player.activeCheats.has('speedhack');
@@ -4506,9 +4511,24 @@ function updatePlayer(dt) {
   // Gravity + buttery Source/CS2-style stair step smoothing (both going UP and DOWN!)
   const prevY = player.pos.y;
   const prevGrounded = player.grounded;
+  const playerHeight = player.crouch ? 1.25 : 1.85;
   player.vel.y -= 21 * dt;
-  player.pos.addScaledVector(player.vel, dt);
-  resolveCircleCollisions(player.pos, 0.45, player.crouch ? 1.25 : 1.85);
+
+  // 1) Resolve horizontal motion at current height first (prevents overhead slabs from shoving you sideways)
+  player.pos.x += player.vel.x * dt;
+  player.pos.z += player.vel.z * dt;
+  resolveCircleCollisions(player.pos, 0.45, playerHeight);
+
+  // 2) Resolve vertical motion + ceiling collision (clean head bonk under the overpass bridge!)
+  player.pos.y += player.vel.y * dt;
+  if (player.vel.y > 0) {
+    const ceil = getCeilingHeight(player.pos.x, player.pos.z, 0.45, prevY, playerHeight);
+    if (player.pos.y + playerHeight > ceil) {
+      player.pos.y = ceil - playerHeight;
+      player.vel.y = 0;
+    }
+  }
+
   const floor = getFloorHeight(player.pos.x, player.pos.z, 0.45, player.pos.y);
   const stepDownDiff = prevY - floor;
 

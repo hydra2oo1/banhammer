@@ -138,3 +138,17 @@ export function getFloorHeight(x, z, radius, currentY) {
   }
   return maxFloor;
 }
+
+export function getCeilingHeight(x, z, radius, prevFeetY, headHeight) {
+  let minCeil = Infinity;
+  const prevHeadY = prevFeetY + headHeight;
+  for (let i = 0; i < COLLIDERS.length; i++) {
+    const b = COLLIDERS[i];
+    if (x + radius > b.minX && x - radius < b.maxX && z + radius > b.minZ && z - radius < b.maxZ) {
+      if (b.minY >= prevHeadY - 0.08 && b.minY < minCeil) {
+        minCeil = b.minY;
+      }
+    }
+  }
+  return minCeil;
+}
