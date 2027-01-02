@@ -1,4 +1,331 @@
 // High-detail CS tactical character models & animated multi-part 1st-person weapon viewmodels
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+// ================== PROGRAMMATIC AUTO-RIGGED GLB CHARACTERS ==================
+const GLB_MODEL_PATHS = {
+  CT: '/models/CT%20side%20model.glb',
+  T: '/models/T%20side%20model.glb'
+};
+const _glbTemplates = { CT: null, T: null };
+const _pendingGlbModels = [];
+let _glbLoadStarted = false;
+
+function smoothstep(edge0, edge1, x) {
+  const t = Math.max(0, Math.min(1, (x - edge0) / Math.max(1e-5, edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+}
+
+function buildAutoRiggedTemplate(THREE, gltf, team) {
+  gltf.scene.updateMatrixWorld(true);
+  let srcMesh = null;
+  gltf.scene.traverse((obj) => {
+    if (!srcMesh && obj.isMesh && obj.geometry && obj.geometry.attributes.position) {
+      srcMesh = obj;
+    }
+  });
+  if (!srcMesh) return null;
+
+  const geo = srcMesh.geometry.clone();
+  geo.applyMatrix4(srcMesh.matrixWorld);
+  // Sketchfab Z-up models face +X after matrixWorld; rotate +90deg around Y so toes/face point -Z!
+  geo.rotateY(Math.PI / 2);
+  geo.computeBoundingBox();
+
+  const rawBox = geo.boundingBox;
+  const rawH = Math.max(0.01, rawBox.max.y - rawBox.min.y);
+  const targetH = 1.86;
+  const scale = targetH / rawH;
+
+  // Measure ankle center X and chest center Z before translating so model pivots cleanly at (0,0,0)
+  const posArr = geo.attributes.position.array;
+  const vCount = geo.attributes.position.count;
+  const minY = rawBox.min.y;
+  let ankleL = [], ankleR = [], chestZSum = 0, chestCount = 0;
+  let rawMidX = (rawBox.min.x + rawBox.max.x) * 0.5;
+  for (let i = 0; i < vCount; i++) {
+    const x = posArr[i * 3];
+    const y = (posArr[i * 3 + 1] - minY) / rawH;
+    const z = posArr[i * 3 + 2];
+    if (y > 0.04 && y < 0.14) {
+      if (x < rawMidX) ankleL.push(x);
+      else ankleR.push(x);
+    }
+    if (y > 0.55 && y < 0.80 && Math.abs(x - rawMidX) < rawH * 0.14) {
+      chestZSum += z;
+      chestCount++;
+    }
+  }
+  const avg = (a) => a.length ? a.reduce((s, v) => s + v, 0) / a.length : rawMidX;
+  const centerX = (avg(ankleL) + avg(ankleR)) * 0.5;
+  const centerZ = chestCount > 0 ? chestZSum / chestCount : (rawBox.min.z + rawBox.max.z) * 0.5;
+
+  geo.translate(-centerX, -minY, -centerZ);
+  geo.scale(scale, scale, scale);
+  geo.computeBoundingBox();
+
+  // Measure anatomical joint landmarks on normalized character (feet y=0, crown y=1.86, facing -Z)
+  const np = geo.attributes.position.array;
+  const avgVec = (arr) => {
+    if (!arr.length) return null;
+    let sx = 0, sy = 0, sz = 0;
+    for (const p of arr) { sx += p[0]; sy += p[1]; sz += p[2]; }
+    return new THREE.Vector3(sx / arr.length, sy / arr.length, sz / arr.length);
+  };
+  const armBand = (side, y0, y1, minAbsX) => {
+    const pts = [];
+    for (let i = 0; i < vCount; i++) {
+      const x = np[i * 3], y = np[i * 3 + 1], z = np[i * 3 + 2];
+      if (y >= y0 && y <= y1 && Math.abs(x) >= minAbsX && ((side < 0 && x < 0) || (side > 0 && x > 0))) {
+        pts.push([x, y, z]);
+      }
+    }
+    return avgVec(pts);
+  };
+  const legBand = (side, y0, y1) => {
+    const pts = [];
+    for (let i = 0; i < vCount; i++) {
+      const x = np[i * 3], y = np[i * 3 + 1], z = np[i * 3 + 2];
+      if (y >= y0 && y <= y1 && ((side < 0 && x < 0) || (side > 0 && x > 0))) {
+        pts.push([x, y, z]);
+      }
+    }
+    return avgVec(pts);
+  };
+
+  const hipY = 0.90;
+  const waistY = 1.00;
+  const kneeY = 0.49;
+  const shoulderY = 1.46;
+  const neckY = 1.56;
+  const headY = 1.61;
+
+  const thighLPos = legBand(-1, 0.72, 0.86) || new THREE.Vector3(-0.12, hipY - 0.02, 0);
+  const thighRPos = legBand(1, 0.72, 0.86) || new THREE.Vector3(0.12, hipY - 0.02, 0);
+  const kneeLPos = legBand(-1, 0.43, 0.55) || new THREE.Vector3(thighLPos.x, kneeY, 0);
+  const kneeRPos = legBand(1, 0.43, 0.55) || new THREE.Vector3(thighRPos.x, kneeY, 0);
+
+  const shLPos = new THREE.Vector3(-0.20, shoulderY, 0.0);
+  const shRPos = new THREE.Vector3(0.20, shoulderY, 0.0);
+  const elLPos = armBand(-1, 1.18, 1.32, 0.25) || new THREE.Vector3(-0.37, 1.25, 0.03);
+  const elRPos = armBand(1, 1.18, 1.32, 0.25) || new THREE.Vector3(0.37, 1.25, 0.03);
+  const wrLPos = armBand(-1, 0.94, 1.08, 0.44) || new THREE.Vector3(-0.56, 1.02, -0.02);
+  const wrRPos = armBand(1, 0.94, 1.08, 0.44) || new THREE.Vector3(0.56, 1.02, -0.02);
+
+  // Store bone layout in parent-local offsets:
+  // 0:hips, 1:spine, 2:head, 3:thighL, 4:shinL, 5:thighR, 6:shinR, 7:upperArmL, 8:forearmL, 9:upperArmR, 10:forearmR
+  const boneSpecs = [
+    { name: 'hips',      parent: -1, pos: [0, hipY, 0] },
+    { name: 'spine',     parent: 0,  pos: [0, waistY - hipY, 0] },
+    { name: 'head',      parent: 1,  pos: [0, headY - waistY, 0] },
+    { name: 'thighL',    parent: 0,  pos: [thighLPos.x, hipY - 0.02 - hipY, thighLPos.z] },
+    { name: 'shinL',     parent: 3,  pos: [kneeLPos.x - thighLPos.x, kneeY - (hipY - 0.02), kneeLPos.z - thighLPos.z] },
+    { name: 'thighR',    parent: 0,  pos: [thighRPos.x, hipY - 0.02 - hipY, thighRPos.z] },
+    { name: 'shinR',     parent: 5,  pos: [kneeRPos.x - thighRPos.x, kneeY - (hipY - 0.02), kneeRPos.z - thighRPos.z] },
+    { name: 'upperArmL', parent: 1,  pos: [shLPos.x, shLPos.y - waistY, shLPos.z] },
+    { name: 'forearmL',  parent: 7,  pos: [elLPos.x - shLPos.x, elLPos.y - shLPos.y, elLPos.z - shLPos.z] },
+    { name: 'upperArmR', parent: 1,  pos: [shRPos.x, shRPos.y - waistY, shRPos.z] },
+    { name: 'forearmR',  parent: 9,  pos: [elRPos.x - shRPos.x, elRPos.y - shRPos.y, elRPos.z - shRPos.z] }
+  ];
+
+  // Compute smooth linear-blend skinning weights (4 influences per vertex)
+  const skinIndices = new Uint16Array(vCount * 4);
+  const skinWeights = new Float32Array(vCount * 4);
+
+  const assignWeights = (i, pairs) => {
+    const valid = pairs.filter(([, w]) => w > 0.001).sort((a, b) => b[1] - a[1]).slice(0, 4);
+    if (!valid.length) valid.push([0, 1]);
+    let sum = 0;
+    for (const [, w] of valid) sum += w;
+    for (let k = 0; k < 4; k++) {
+      skinIndices[i * 4 + k] = k < valid.length ? valid[k][0] : 0;
+      skinWeights[i * 4 + k] = k < valid.length ? valid[k][1] / sum : 0;
+    }
+  };
+
+  for (let i = 0; i < vCount; i++) {
+    const vx = np[i * 3], vy = np[i * 3 + 1], vz = np[i * 3 + 2];
+    const ax = Math.abs(vx);
+
+    // Arm envelope boundary cleanly separates A-pose arms from torso & hip pouches
+    const armStartX = 0.20 + Math.max(0, shoulderY - vy) * 0.22;
+    const inArmY = vy > 0.88 && vy < shoulderY + 0.11;
+    const armBlend = inArmY ? smoothstep(armStartX - 0.04, armStartX + 0.045, ax) : 0;
+
+    if (armBlend > 0.001 && ax > 0.16) {
+      const isLeft = vx < 0;
+      const sh = isLeft ? shLPos : shRPos;
+      const el = isLeft ? elLPos : elRPos;
+      const wr = isLeft ? wrLPos : wrRPos;
+      const uIdx = isLeft ? 7 : 9;
+      const fIdx = isLeft ? 8 : 10;
+
+      // Project along shoulder->wrist axis to determine elbow blend cleanly
+      const sx = el.x - sh.x, sy = el.y - sh.y, sz = el.z - sh.z;
+      const sLen = Math.hypot(sx, sy, sz) || 0.25;
+      const dEl = ((vx - el.x) * (wr.x - sh.x) + (vy - el.y) * (wr.y - sh.y) + (vz - el.z) * (wr.z - sh.z)) / (Math.hypot(wr.x - sh.x, wr.y - sh.y, wr.z - sh.z) || 0.5);
+      const forearmT = smoothstep(-0.075, 0.075, dEl);
+      const spineW = 1 - armBlend;
+      const upperW = armBlend * (1 - forearmT);
+      const foreW = armBlend * forearmT;
+      void sLen;
+      assignWeights(i, [[1, spineW], [uIdx, upperW], [fIdx, foreW]]);
+      continue;
+    }
+
+    // Head & neck (clean 100% head above neck so BigHead scales helmet cleanly!)
+    if (vy >= neckY - 0.06 && ax < 0.22) {
+      const headW = smoothstep(neckY - 0.06, neckY + 0.045, vy);
+      assignWeights(i, [[1, 1 - headW], [2, headW]]);
+      continue;
+    }
+
+    // Legs & pelvis
+    if (vy < hipY + 0.07) {
+      const isLeft = vx < 0;
+      const thighIdx = isLeft ? 3 : 5;
+      const shinIdx = isLeft ? 4 : 6;
+      const hipToLeg = 1 - smoothstep(hipY - 0.14, hipY + 0.06, vy);
+      // Keep midline crotch anchored lightly to hips so legs never split apart
+      const midAnchor = vy > hipY - 0.17 ? (1 - smoothstep(0.015, 0.065, ax)) * 0.55 : 0;
+      const legTotal = hipToLeg * (1 - midAnchor);
+      const kneeT = 1 - smoothstep(kneeY - 0.08, kneeY + 0.08, vy);
+      const thighW = legTotal * (1 - kneeT);
+      const shinW = legTotal * kneeT;
+      const hipsW = 1 - legTotal;
+      assignWeights(i, [[0, hipsW], [thighIdx, thighW], [shinIdx, shinW]]);
+      continue;
+    }
+
+    // Torso / waist transition
+    const spineW = smoothstep(waistY - 0.12, waistY + 0.12, vy);
+    assignWeights(i, [[0, 1 - spineW], [1, spineW]]);
+  }
+
+  geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skinIndices, 4));
+  geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(skinWeights, 4));
+
+  // Fix Sketchfab emissive blowout so sunlit tactical lighting hits the uniforms realistically
+  const rawMat = Array.isArray(srcMesh.material) ? srcMesh.material[0] : srcMesh.material;
+  const mat = rawMat.clone();
+  if (mat.emissiveIntensity !== undefined) mat.emissiveIntensity = 0.06;
+  if (mat.roughness !== undefined) mat.roughness = 0.84;
+  if (mat.metalness !== undefined) mat.metalness = 0.08;
+  if (mat.envMapIntensity !== undefined) mat.envMapIntensity = 0.85;
+  if (mat.map) mat.map.anisotropy = 4;
+
+  return { geo, mat, boneSpecs, hipY, team };
+}
+
+function attachGlbRigToModel(THREE, model, team) {
+  const tpl = _glbTemplates[team];
+  if (!tpl || !model) return false;
+
+  // Clean up any previous GLB rig if swapping team (e.g. localModel)
+  if (model.glbRoot) {
+    model.group.remove(model.glbRoot);
+    model.glbRoot = null;
+    model.glbBones = null;
+    model.glbGun = null;
+  }
+
+  // Hide procedural body parts (keep outline & bombPack references working cleanly)
+  if (model.hips) model.hips.visible = false;
+
+  const glbRoot = new THREE.Group();
+  const boneArr = tpl.boneSpecs.map((spec) => {
+    const b = new THREE.Bone();
+    b.name = spec.name;
+    b.position.set(spec.pos[0], spec.pos[1], spec.pos[2]);
+    return b;
+  });
+  tpl.boneSpecs.forEach((spec, idx) => {
+    if (spec.parent >= 0) boneArr[spec.parent].add(boneArr[idx]);
+  });
+
+  const skel = new THREE.Skeleton(boneArr);
+  const skinned = new THREE.SkinnedMesh(tpl.geo, tpl.mat);
+  skinned.castShadow = true;
+  skinned.receiveShadow = true;
+  skinned.frustumCulled = false;
+  skinned.add(boneArr[0]);
+  glbRoot.add(skinned);
+  glbRoot.updateMatrixWorld(true);
+  skinned.bind(skel);
+
+  const bones = {
+    hips: boneArr[0],
+    spine: boneArr[1],
+    head: boneArr[2],
+    thighL: boneArr[3],
+    shinL: boneArr[4],
+    thighR: boneArr[5],
+    shinR: boneArr[6],
+    upperArmL: boneArr[7],
+    forearmL: boneArr[8],
+    upperArmR: boneArr[9],
+    forearmR: boneArr[10]
+  };
+
+  // Real tactical weapon mounted on spine at shoulder/chest height pointing downrange (-Z)
+  const glbGun = buildWeaponProp(THREE, team === 'CT' ? 'fcar' : 'ak47');
+  glbGun.scale.setScalar(0.95);
+  glbGun.position.set(0.14, 0.34, -0.34);
+  bones.spine.add(glbGun);
+
+  // Move C4 bomb pack onto GLB back if present
+  if (model.bombPack) {
+    model.bombPack.position.set(0, 0.30, 0.22);
+    bones.spine.add(model.bombPack);
+  }
+
+  model.group.add(glbRoot);
+  model.glbRoot = glbRoot;
+  model.glbBones = bones;
+  model.glbGun = glbGun;
+  model.glbBaseHipY = tpl.hipY;
+  model.head = bones.head; // BigHead cheat scales the real GLB head/helmet automatically!
+  model.isGLB = true;
+  model.team = team;
+  return true;
+}
+
+export function setCharacterTeam(THREE, model, team) {
+  if (!model) return;
+  model.team = team === 'T' ? 'T' : 'CT';
+  if (_glbTemplates[model.team]) {
+    attachGlbRigToModel(THREE, model, model.team);
+  } else if (model.torso?.material?.color) {
+    model.torso.material.color.setHex(model.team === 'CT' ? 0x2f5f9e : 0xa86f28);
+  }
+}
+
+export function preloadCharacterModels(THREE) {
+  if (_glbLoadStarted) return;
+  _glbLoadStarted = true;
+  const loader = new GLTFLoader();
+  for (const team of ['CT', 'T']) {
+    loader.load(
+      GLB_MODEL_PATHS[team],
+      (gltf) => {
+        const tpl = buildAutoRiggedTemplate(THREE, gltf, team);
+        if (!tpl) return;
+        _glbTemplates[team] = tpl;
+        // Upgrade any characters spawned before the GLB finished downloading
+        for (let i = _pendingGlbModels.length - 1; i >= 0; i--) {
+          const m = _pendingGlbModels[i];
+          if (m.team === team) {
+            attachGlbRigToModel(THREE, m, team);
+            _pendingGlbModels.splice(i, 1);
+          }
+        }
+      },
+      undefined,
+      (err) => {
+        console.warn(`[MODELS] Could not load ${team} GLB, keeping procedural model:`, err?.message || err);
+      }
+    );
+  }
+}
 
 // Lightweight rounded-box helper (zero extra imports, low-poly smooth bevels!)
 function roundedBoxGeo(THREE, w, h, d, r = 0.02, segs = 2) {
@@ -3405,7 +3732,7 @@ export function createCharacterMesh(THREE, team, variant = null) {
     mesh.add(hull);
   }
 
-  return {
+  const model = {
     group,
     hips,
     upperBody,
@@ -3421,6 +3748,12 @@ export function createCharacterMesh(THREE, team, variant = null) {
     gun,
     bombPack,
     faction: fac.name,
+    team: isCT ? 'CT' : 'T',
+    isGLB: false,
+    glbRoot: null,
+    glbBones: null,
+    glbGun: null,
+    glbBaseHipY: 0.9,
     animState: {
       blend: 0,
       turnTwist: 0,
@@ -3435,6 +3768,16 @@ export function createCharacterMesh(THREE, team, variant = null) {
       airBlend: 0
     }
   };
+
+  // Start loading rigged GLB models lazily on first character creation
+  preloadCharacterModels(THREE);
+  if (_glbTemplates[model.team]) {
+    attachGlbRigToModel(THREE, model, model.team);
+  } else {
+    _pendingGlbModels.push(model);
+  }
+
+  return model;
 }
 
 // Wrap angle delta into [-PI, PI] for smooth shortest-path turning
@@ -3509,6 +3852,54 @@ export function animateCharacter(model, {
   const breath = Math.sin(time * 2.1) * 0.018 * idleFactor;
   const idleSway = Math.sin(time * 1.05) * 0.014 * idleFactor;
 
+  // Pitch tracking shared by head, arms & weapon so whole upper body aims cohesively!
+  const aimPitch = Math.max(-0.55, Math.min(0.55, pitch * 0.72));
+
+  // Auto-rigged GLB character skeletal animation (two-handed tactical rifle stance!)
+  if (model.isGLB && model.glbBones) {
+    const b = model.glbBones;
+    const walkBounce = absS * 0.075 * st.blend;
+    const shuffleBounce = Math.abs(shS) * 0.02 * st.shuffleBlend;
+    const squatDrop = st.landSquat * 0.14;
+    b.hips.position.y = (model.glbBaseHipY || 0.9) - st.crouchBlend * 0.28 + walkBounce + shuffleBounce + breath - squatDrop;
+    b.hips.position.x = s * 0.026 * st.blend + idleSway;
+    b.hips.rotation.set(0, -s * 0.14 * st.blend + shS * 0.08 * st.shuffleBlend, -s * 0.04 * st.blend + st.turnLean * 0.28);
+
+    const strideAmp = 0.72 * st.blend;
+    const shuffleAmp = 0.22 * st.shuffleBlend;
+    const squatKnee = st.landSquat * 0.55;
+    // Right-handed X axis: +X swings leg/arm forward (-Z), -X bends knee backward (+Z)
+    b.thighL.rotation.set(s * strideAmp + shS * shuffleAmp + st.crouchBlend * 0.54 + st.airBlend * 0.36 + squatKnee * 0.45, 0, -0.02 * st.blend);
+    b.thighR.rotation.set(-s * strideAmp - shS * shuffleAmp + st.crouchBlend * 0.54 - st.airBlend * 0.18 + squatKnee * 0.45, 0, 0.02 * st.blend);
+    b.shinL.rotation.set(-Math.max(0, -c) * 0.86 * st.blend - Math.max(0, shC) * 0.38 * st.shuffleBlend - st.crouchBlend * 0.86 - st.airBlend * 0.68 - squatKnee, 0, 0);
+    b.shinR.rotation.set(-Math.max(0, c) * 0.86 * st.blend - Math.max(0, -shC) * 0.38 * st.shuffleBlend - st.crouchBlend * 0.86 - st.airBlend * 0.36 - squatKnee, 0, 0);
+
+    const forwardLean = 0.14 * st.blend + st.crouchBlend * 0.20 + st.landSquat * 0.12;
+    const torsoTwist = s * 0.11 * st.blend + st.turnTwist;
+    const torsoRoll = st.turnLean * 0.7 + s * 0.03 * st.blend;
+    b.spine.rotation.set(-forwardLean, torsoTwist, torsoRoll);
+
+    const armBob = Math.sin(st.phase * 2) * 0.02 * st.blend + breath * 0.8;
+    // Pull A-pose arms forward (-Z) and inward to grip the rifle naturally
+    b.upperArmR.rotation.set(1.06 + aimPitch * 0.72 + armBob, 0.10, -0.36);
+    b.forearmR.rotation.set(0.42, 0.18, -0.22);
+    b.upperArmL.rotation.set(1.02 + aimPitch * 0.72 + armBob, -0.28, 0.54);
+    b.forearmL.rotation.set(0.48, -0.58, 0.20);
+
+    if (model.glbGun) {
+      model.glbGun.position.y = 0.34 + armBob * 0.6;
+      model.glbGun.rotation.set(aimPitch * 0.82 + forwardLean * 0.55, 0, -torsoRoll * 0.25);
+    }
+
+    const idleHeadYaw = Math.sin(time * 0.7) * 0.07 * idleFactor * (absYaw < 0.08 ? 1 : 0);
+    b.head.rotation.set(
+      Math.max(-0.55, Math.min(0.55, pitch * 0.75 + forwardLean * 0.4)),
+      st.turnTwist * 0.55 + idleHeadYaw,
+      -torsoRoll * 0.35
+    );
+    return;
+  }
+
   // Athletic hips: double-step vertical bounce, lateral weight shift, hip roll & counter-yaw!
   const walkBounce = absS * 0.09 * st.blend;
   const shuffleBounce = Math.abs(shS) * 0.025 * st.shuffleBlend;
@@ -3538,7 +3929,6 @@ export function animateCharacter(model, {
   model.upperBody.rotation.set(forwardLean, torsoTwist, torsoRoll);
 
   // Pitch tracking shared by head, arms & weapon so whole upper body aims cohesively!
-  const aimPitch = Math.max(-0.55, Math.min(0.55, pitch * 0.72));
   const armBounceY = Math.sin(st.phase * 2) * 0.024 * st.blend + breath * 0.9;
   const armSwayZ = s * 0.04 * st.blend;
   const turnArmLag = -st.turnTwist * 0.18;

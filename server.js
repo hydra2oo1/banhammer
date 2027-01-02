@@ -19,6 +19,8 @@ const MIME_TYPES = {
   '.jpg': 'image/jpeg',
   '.svg': 'image/svg+xml',
   '.ico': 'image/x-icon',
+  '.glb': 'model/gltf-binary',
+  '.gltf': 'model/gltf+json',
   '.txt': 'text/plain; charset=utf-8'
 };
 
@@ -73,7 +75,7 @@ function getLocalIPs() {
 const rooms = new Map();
 
 const DEFAULT_SETTINGS = {
-  mapId: 'overpass',    // 'overpass' (uploaded 2-level map) | 'dust2'
+  mapId: 'overpass',    // 2-level custom map (Dust Overpass)
   teamSize: 4,          // 1..5 players per team (maxPlayers = teamSize * 2)
   botBackfill: true,    // fill empty slots with AI bots
   botCheaters: 3,       // 0..4 secret cheating bots
@@ -93,7 +95,7 @@ function sanitizeSettings(raw = {}, prev = DEFAULT_SETTINGS) {
     return Math.max(min, Math.min(max, Math.round(n)));
   };
   const teamSize = num(raw.teamSize, 1, 5, prev.teamSize);
-  const mapId = raw.mapId === 'dust2' ? 'dust2' : (raw.mapId === 'overpass' ? 'overpass' : prev.mapId);
+  const mapId = 'overpass';
   return {
     mapId,
     teamSize,
@@ -110,7 +112,7 @@ function sanitizeSettings(raw = {}, prev = DEFAULT_SETTINGS) {
 }
 
 function getRoom(roomId) {
-  const clean = (roomId || 'DE_DUST2_04').toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 16) || 'DE_DUST2_04';
+  const clean = (roomId || 'OVERPASS_04').toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 16) || 'OVERPASS_04';
   if (!rooms.has(clean)) {
     rooms.set(clean, {
       id: clean,
@@ -568,7 +570,7 @@ server.on('upgrade', (req, socket) => {
   ].join('\r\n'));
 
   const reqUrl = new URL(req.url || '/', `http://localhost:${PORT}`);
-  const roomId = reqUrl.searchParams.get('room') || 'DE_DUST2_04';
+  const roomId = reqUrl.searchParams.get('room') || 'OVERPASS_04';
   const room = getRoom(roomId);
   const clientId = 'p_' + crypto.randomBytes(4).toString('hex');
 

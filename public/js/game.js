@@ -7,7 +7,7 @@ import {
   MAP_HALF, MAP_BOXES, COLLIDERS, CT_SPAWNS, T_SPAWNS, WAYPOINTS, BOMB_SITES,
   buildMapMeshes, raycastMap, resolveCircleCollisions, getFloorHeight, getCallout, setActiveMap
 } from './map.js';
-import { createCharacterMesh, createViewmodels, animateCharacter, buildWeaponProp, KNIFE_SKINS } from './models.js';
+import { createCharacterMesh, createViewmodels, animateCharacter, buildWeaponProp, setCharacterTeam, KNIFE_SKINS } from './models.js';
 import { createSkyDome, VfxManager } from './vfx.js';
 import { NetClient } from './net.js';
 
@@ -3228,7 +3228,7 @@ function launchMatch(settings = lobbySettings, roster = []) {
   if (!lobbySettings.hacksEnabled) setBrowserTab('buy');
 
   inGame = true;
-  localModel.torso.material.color.setHex(player.team === 'CT' ? 0x2f5f9e : 0xa86f28);
+  setCharacterTeam(THREE, localModel, player.team);
   respawnLocal();
   updateViewmodelMesh('v9s');
   document.querySelectorAll('.wpn-slot').forEach(el => {
